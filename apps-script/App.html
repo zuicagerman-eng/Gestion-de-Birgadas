@@ -607,9 +607,9 @@
         kpi('fa-list-check', colorPct(pct), 'Asistencia a módulos ya dictados', t ? pct + ' %' : '—',
           t ? `<b>${c}</b> de <b>${t}</b> asistencias esperadas` : 'Todavía no hay módulos con fecha pasada.', t ? pct : undefined) +
         kpi('fa-user-check', colorPct(cumps.length ? alDia / cumps.length * 100 : 0), 'Brigadistas propios al día', `${alDia} de ${cumps.length}`,
-          `con todo lo dictado${ninguna ? ` · <b>${ninguna}</b> sin ninguna asistencia` : ''}`) +
-        kpi('fa-users', 'var(--s-azul)', 'Brigadistas propios activos', h.length, `Holcim, Transcem, Geocycle y Fundación Holcim`) +
-        kpi('fa-certificate', '#7b2cbf', 'Contratistas con certificado 0256', ih.length ? Math.round(conCert / ih.length * 100) + ' %' : '—', `<b>${conCert}</b> de <b>${ih.length}</b> contratistas activos`, ih.length ? conCert / ih.length * 100 : undefined);
+          `con todos los módulos que ya se dictaron${ninguna ? ` · <b>${ninguna}</b> sin ninguna asistencia` : ''}`) +
+        kpi('fa-users', '#1f2933', 'Brigadistas propios activos', h.length, `Holcim, Transcem, Geocycle y Fundación Holcim${h.length - cumps.length > 0 ? ` · <b>${h.length - cumps.length}</b> aún sin módulos dictados` : ''}`) +
+        kpi('fa-certificate', colorPct(ih.length ? conCert / ih.length * 100 : 0), 'Contratistas con certificado de brigada (Res. 0256)', ih.length ? Math.round(conCert / ih.length * 100) + ' %' : '—', `<b>${conCert}</b> de <b>${ih.length}</b> contratistas activos`, ih.length ? conCert / ih.length * 100 : undefined);
       const sedes = unicos(P.map(p => p.sede)).filter(sedeOk);
       $('inicio-por-sede').innerHTML = sedes.map(sd => {
         const cs = P.filter(p => p.sede === sd && p.activo).map(p => p.cump).filter(x => x.t);
@@ -633,12 +633,14 @@
       rv.forEach(r => { if (r.g === 'info') return; grupos[r.tipo] = grupos[r.tipo] || { n: 0, g: r.g, t: r.titulo }; grupos[r.tipo].n++; });
       const lista = Object.keys(grupos).sort((a, b) => (grupos[a].g === 'error' ? 0 : 1) - (grupos[b].g === 'error' ? 0 : 1) || grupos[b].n - grupos[a].n);
       const nRev = lista.reduce((n, k) => n + grupos[k].n, 0), hayErr = lista.some(k => grupos[k].g === 'error');
-      $('tv-revision').textContent = nRev || ''; $('tv-revision').className = 'valor ' + (hayErr ? 'mal' : nRev ? 'medio' : '');
+      const nErrRev = lista.filter(k => grupos[k].g === 'error').reduce((n, k) => n + grupos[k].n, 0); // el mismo número de «Necesita atención»
+      $('tv-revision').textContent = (hayErr ? nErrRev : nRev) || ''; $('tv-revision').className = 'valor ' + (hayErr ? 'mal' : nRev ? 'medio' : '');
+      $('tv-revision').title = hayErr ? nErrRev + ' errores (y ' + (nRev - nErrRev) + ' avisos)' : '';
       $('inicio-revision').innerHTML = lista.length ? lista.map(k => `<div class="d-flex justify-content-between py-1 border-bottom"><span><span class="punto punto-${grupos[k].g}"></span>${esc(grupos[k].t)}</span><b>${grupos[k].n}</b></div>`).join('')
         : '<p class="text-success mb-0"><i class="fa-solid fa-check me-1"></i>Sin errores ni avisos.</p>';
       pintarInicioTareas({ pct: pct, t: t, pctCob: pctCob, metaT: metaT });
     }
-    // ══════════ INICIO: ¿QUÉ QUIERE HACER? ══════════
+    // ══════════ INICIO: ¿QUÉ QUIERES HACER? ══════════
     // Arriba lo que se puede hacer (según el tipo de usuario) con sus cifras, lo de esta semana y lo que necesita atención.
     // Debajo, «Cómo vamos»: los indicadores de siempre.
     function masDias(iso, n) { const d = new Date(iso + 'T12:00:00Z'); d.setUTCDate(d.getUTCDate() + n); return d.toISOString().slice(0, 10); }
@@ -672,7 +674,7 @@
       const tareas = [
         { v: 'asistencia', g: 'g-dia', t: 'Tomar asistencia', d: 'Marca quién asistió a una sesión y guarda.',
           meta: (semana.length ? m(semana.length + ' esta semana', 'info') : '') + (atras.n ? m(atras.n + ' sin registrar', 'mal') : m('Al día', 'ok')) },
-        { v: 'cronograma', g: 'g-dia', t: prov ? 'Poner la Fecha Ambipar' : 'Programar sesiones', d: prov ? 'Pon la Fecha Ambipar y el estado de cada sesión.' : 'Pon o cambia las fechas de las sesiones de cada planta.',
+        { v: 'cronograma', g: 'g-dia', t: 'Cronograma', d: prov ? 'Pon la Fecha Ambipar y el estado de cada sesión.' : 'Programa o cambia las fechas de las sesiones de cada planta.',
           meta: m(delMes + ' este mes', 'info') + (prov ? (sinAmb ? m(sinAmb + ' sin Fecha Ambipar', 'aviso') : '') : (porDefinir ? m(porDefinir + ' sin fecha', 'aviso') : '')) },
         gh && { v: 'brigadistas', g: 'g-brig', t: 'Brigadistas', d: 'Busca a alguien, completa sus datos o registra uno nuevo.',
           meta: m(activos.length + ' activos') + (incompletos ? m(incompletos + ' por completar', 'aviso') : '') },
@@ -702,8 +704,8 @@
       // Necesita atención
       const at = [];
       if (atras.n) at.push({ n: atras.n, tono: 'mal', t: 'sesiones ya pasaron y no tienen asistencia', b: 'Ver', accion: 'ir-atrasadas', sede: atras.sedes.length === 1 ? atras.sedes[0].sd : '' });
-      if (gh && porDefinir) at.push({ n: porDefinir, tono: 'aviso', t: 'sesiones sin Fecha Holcim (por definir)', b: 'Programar', accion: 'ir-crono', cuando: 'sinfecha' });
-      if (sinAmb) at.push({ n: sinAmb, tono: 'aviso', t: 'sesiones sin Fecha Ambipar desde este mes', b: prov ? 'Poner' : 'Ver', accion: 'ir-crono', cuando: 'sinamb' });
+      if (gh && porDefinir) at.push({ n: porDefinir, tono: 'aviso', t: 'sesiones sin fecha: le toca a Holcim ponerla', b: 'Programar', accion: 'ir-crono', cuando: 'sinfecha' });
+      if (sinAmb) at.push({ n: sinAmb, tono: 'aviso', t: prov ? 'sesiones esperan tu Fecha Ambipar (desde este mes)' : 'sesiones esperan la fecha de Ambipar (desde este mes)', b: prov ? 'Poner' : 'Ver', accion: 'ir-crono', cuando: 'sinamb' });
       if (gh && incompletos) at.push({ n: incompletos, tono: 'aviso', t: 'brigadistas con datos por completar', b: 'Completar', accion: 'ir-incompletos' });
       if (gh && errores) at.push({ n: errores, tono: 'mal', t: 'errores en la revisión de datos', b: 'Revisar', ir: 'revision' });
       const fondo = { mal: 'e-no', aviso: 'e-pend' };
@@ -784,22 +786,28 @@
       const tipo = x => !x.aplica ? 'na' : x.marcadas ? 'hecha' : !x.iso ? 'sinfecha' : x.iso < D.hoy ? 'atrasada' : 'proxima';
       const cuenta = { atrasada: 0, proxima: 0, hecha: 0, sinfecha: 0, na: 0 };
       lista.forEach(x => cuenta[tipo(x)]++);
-      const filtros = [['', 'Todas las que aplican', lista.length - cuenta.na], ['atrasada', 'Pasadas sin registrar', cuenta.atrasada], ['proxima', 'Próximas', cuenta.proxima], ['hecha', 'Con asistencia', cuenta.hecha], ['sinfecha', 'Sin fecha', cuenta.sinfecha], ['na', 'No aplican', cuenta.na]];
+      const filtros = [['', 'Todas las que aplican', lista.length - cuenta.na], ['atrasada', 'Pasadas sin registrar', cuenta.atrasada], ['proxima', 'Próximas', cuenta.proxima], ['hecha', 'Con asistencia', cuenta.hecha], ['sinfecha', 'Sin fecha', cuenta.sinfecha], ['na', 'No aplican', cuenta.na]]
+        .filter(([f, , n]) => !f || n || asis.filtro === f); // los filtros sin nada no se muestran
       const ver = lista.filter(x => asis.filtro === 'na' ? !x.aplica : x.aplica && (!asis.filtro || tipo(x) === asis.filtro));
       const plantas = unicos(personasSede(E.sede).filter(p => p.sede === E.sede).map(p => p.p));
       const info = plantas.map(pl => D.plantas[pl]).filter(Boolean);
       const icono = { atrasada: '<span class="pildora e-no">✗ sin registrar</span>', proxima: '<span class="pildora e-pend">· próxima</span>', hecha: '<span class="pildora e-si">✓ con asistencia</span>', sinfecha: '<span class="pildora e-na">sin fecha</span>', na: '<span class="pildora e-na">— no aplica</span>' };
       const porModulo = [];
       ver.forEach(x => { let m = porModulo.find(y => y.modulo === x.s.modulo); if (!m) porModulo.push(m = { modulo: x.s.modulo, titulo: x.s.titulo, items: [] }); m.items.push(x); });
+      const tarjetaSes = x => `<div class="col-sm-6 col-lg-4 col-xxl-3"><button class="tarjeta-sesion" data-accion="asis-sesion" data-key="${esc(x.s.key)}" ${x.aplica ? '' : 'disabled'} title="${esc(x.motivo)}">
+            <div class="d-flex justify-content-between align-items-start"><b>${esc(x.s.clave)} · Sesión ${x.s.n}</b>${icono[tipo(x)]}</div>
+            <div class="small mt-1"><i class="fa-regular fa-calendar me-1"></i>${esc(x.fecha || (x.aplica ? 'sin fecha aún' : x.motivo))}${x.estado ? ' · ' + esc(x.estado) : ''}</div>
+            ${x.aplica ? `<div class="small mt-1 ${x.marcadas ? 'text-success' : 'text-muted'}"><i class="fa-solid fa-user-check me-1"></i>${x.marcadas} de ${x.total} con asistencia</div>` : ''}${resumenEvid(x)}</button></div>`;
+      // Arriba, las sesiones de una semana atrás a una semana adelante (lo que se suele buscar en la planta), la más cercana primero
+      const d0 = isoUTC(new Date(diaUTC(D.hoy).getTime() - 7 * 864e5)), d1 = isoUTC(new Date(diaUTC(D.hoy).getTime() + 7 * 864e5)), lejos = x => Math.abs(diaUTC(x.iso) - diaUTC(D.hoy));
+      const cerca = asis.filtro ? [] : lista.filter(x => x.aplica && x.iso && x.iso >= d0 && x.iso <= d1).sort((a, b) => lejos(a) - lejos(b)).slice(0, 3);
       c.innerHTML = `<div class="tarjeta p-3 mb-3">
           <h2 class="h5 mb-1">2. ¿Qué sesión?</h2>
           <p class="small text-muted mb-2">${personasSede(E.sede).filter(p => p.activo).length} brigadistas activos en ${esc(E.sede)}. Toca una sesión para tomar la asistencia.${info.some(x => !x.enCrono) ? ' <span class="text-warning-emphasis">' + info.map((x, k) => x.enCrono ? '' : esc(plantas[k])).filter(Boolean).join(', ') + ': sin cronograma, se muestran todas las sesiones.</span>' : ''}</p>
           <div class="filtros" role="group" aria-label="Filtrar sesiones">${filtros.map(([f, t, n]) => `<button class="chip" data-accion="asis-filtro" data-f="${f}" aria-pressed="${asis.filtro === f}">${t}<span class="n">${n}</span></button>`).join('')}</div>
-        </div>` + (porModulo.length ? porModulo.map(m => `<div class="mb-3"><div class="fw-semibold small mb-2"><span class="badge text-bg-dark me-1">${esc(m.modulo)}</span>${esc(m.titulo)}</div><div class="row g-2">` +
-          m.items.map(x => `<div class="col-sm-6 col-lg-4 col-xxl-3"><button class="tarjeta-sesion" data-accion="asis-sesion" data-key="${esc(x.s.key)}" ${x.aplica ? '' : 'disabled'} title="${esc(x.motivo)}">
-            <div class="d-flex justify-content-between align-items-start"><b>${esc(x.s.clave)} · Sesión ${x.s.n}</b>${icono[tipo(x)]}</div>
-            <div class="small mt-1"><i class="fa-regular fa-calendar me-1"></i>${esc(x.fecha || (x.aplica ? 'sin fecha aún' : x.motivo))}${x.estado ? ' · ' + esc(x.estado) : ''}</div>
-            ${x.aplica ? `<div class="small mt-1 ${x.marcadas ? 'text-success' : 'text-muted'}"><i class="fa-solid fa-user-check me-1"></i>${x.marcadas} de ${x.total} con asistencia</div>` : ''}${resumenEvid(x)}</button></div>`).join('') + '</div></div>').join('')
+        </div>` + (cerca.length ? `<div class="mb-3 asis-cerca"><div class="fw-semibold small mb-2"><i class="fa-solid fa-location-crosshairs me-1 text-primary" aria-hidden="true"></i>Más cerca de hoy</div><div class="row g-2">${cerca.map(tarjetaSes).join('')}</div></div>` : '') +
+        (porModulo.length ? porModulo.map(m => `<div class="mb-3"><div class="fw-semibold small mb-2"><span class="badge text-bg-dark me-1">${esc(m.modulo)}</span>${esc(m.titulo)}</div><div class="row g-2">` +
+          m.items.map(tarjetaSes).join('') + '</div></div>').join('')
         : '<p class="text-muted">No hay sesiones con ese filtro.</p>');
     }
     function elegirSesion(key) { asis.key = key; asis.cambios = {}; asis.buscar = ''; asis.paso = 'lista'; pintarAsistencia(); window.scrollTo(0, 0); }
@@ -875,8 +883,11 @@
               ${aplican ? `<div class="asis-avance">${pctBarra(Math.round(guardadas / aplican * 100), 'var(--s-ok)')}</div>` : ''}</div>
             <div class="d-none d-sm-flex flex-wrap gap-1">
               <button class="btn btn-sm btn-outline-primary" data-accion="asis-holcim" title="La lista de esta sesión en la plantilla oficial de Holcim"><i class="fa-solid fa-file-pdf me-1"></i>Lista Holcim (PDF)</button>
-              <button class="btn btn-sm btn-outline-secondary" data-accion="asis-imprimir"><i class="fa-solid fa-print me-1"></i>Imprimir para firmar</button>
-              <button class="btn btn-sm btn-outline-secondary" data-accion="asis-csv"><i class="fa-solid fa-file-csv me-1"></i>CSV</button>
+              <div class="dropdown"><button class="btn btn-sm btn-outline-secondary dropdown-toggle" type="button" data-bs-toggle="dropdown" aria-expanded="false">Más</button>
+                <ul class="dropdown-menu dropdown-menu-end shadow">
+                  <li><button class="dropdown-item py-2" data-accion="asis-imprimir"><i class="fa-solid fa-print me-2"></i>Imprimir para firmar</button></li>
+                  <li><button class="dropdown-item py-2" data-accion="asis-csv"><i class="fa-solid fa-file-csv me-2"></i>Descargar CSV</button></li>
+                </ul></div>
               <button class="btn btn-sm btn-outline-secondary" data-accion="asis-volver"><i class="fa-solid fa-arrow-left me-1"></i>Otra sesión</button>
             </div>
             <div class="d-flex d-sm-none gap-2 w-100">
@@ -899,7 +910,7 @@
             <button class="btn btn-sm btn-outline-primary" data-accion="asis-invitar" ${puede ? '' : 'disabled'} title="Para quien es de otra planta y vino a esta sesión"><i class="fa-solid fa-user-plus me-1" aria-hidden="true"></i>Traer de otra planta</button>
             <div class="form-check form-switch asis-ver"><input class="form-check-input" type="checkbox" role="switch" id="asis-inact" ${asis.inactivos ? 'checked' : ''}><label class="form-check-label small" for="asis-inact">Ver también a quienes no les toca</label></div>
           </div>
-          ${veSinIngreso() && conInfo.some(o => o.x.aplica && !isoDe(o.p.fi)) ? `<div class="small text-muted mt-2"><i class="fa-solid fa-user-shield me-1"></i>Ves también a ${conInfo.filter(o => o.x.aplica && !isoDe(o.p.fi)).length} sin fecha de ingreso a la brigada. Los demás usuarios no los ven hasta que se registre la fecha.</div>` : ''}
+          ${veSinIngreso() && conInfo.some(o => o.x.aplica && !isoDe(o.p.fi)) ? `<div class="small text-muted mt-2"><i class="fa-solid fa-user-shield me-1"></i>${conInfo.filter(o => o.x.aplica && !isoDe(o.p.fi)).length} sin fecha de ingreso a la brigada: solo tú${esProveedor() ? ' (Ambipar)' : ''} los ves hasta que se registre la fecha.</div>` : ''}
           ${noAplican.length ? `<div class="small text-muted mt-2"><i class="fa-solid fa-circle-info me-1"></i>${noAplican.length} persona(s) no aparecen: ${[porIngreso ? porIngreso + ' ingresaron a la brigada después de la fecha de la sesión' : '', sinIngreso ? sinIngreso + ' no tienen registrada la fecha de ingreso a la brigada (complétala en Brigadistas)' : '', noAplican.length - porIngreso - sinIngreso ? (noAplican.length - porIngreso - sinIngreso) + ' porque la sesión no les aplica' : ''].filter(Boolean).join('; ')}. Para verlos, activa «Ver también a quienes no les toca».</div>` : ''}
           ${E.usuario ? '' : '<div class="alert alert-info small mt-3 mb-0"><i class="fa-solid fa-lock me-1"></i>Estás en <b>solo lectura</b>. <a href="#" data-accion="login">Inicia sesión</a> para marcar asistencia.</div>'}
         </div>
@@ -909,7 +920,7 @@
           const marcaInv = esInv ? ` · <span class="badge bg-warning-subtle text-warning-emphasis" title="Es de ${esc(p.p)}; vino a esta sesión. Se le marca en su propio registro.">De otra planta · solo esta sesión</span>${idxDe(p) !== s.i ? ' <span class="text-muted">(se le marca la ' + esc(nombreSesion(D.sesiones[idxDe(p)])) + ' de su planta)</span>' : ''} <button type="button" class="btn btn-link btn-sm p-0 align-baseline" data-accion="inv-quitar" data-j="${p.j}">Quitar de la lista</button>` : '';
           const habil = puede && p.activo && (x.aplica || v);
           return `<div class="fila-persona d-flex flex-wrap align-items-center gap-2 ${cambiada ? 'cambiada' : ''} ${p.activo && x.aplica ? '' : 'inactiva'}" data-busca="${esc(norm(p.n + ' ' + p.c))}">
-            <div class="flex-grow-1"><a href="#" class="fw-semibold text-reset text-decoration-none" data-accion="ficha" data-tipo="HOLCIM" data-j="${p.j}" title="Ver su ficha y todas sus sesiones">${esc(nombreBonito(p.n))}</a><div class="small text-muted">C.C. ${esc(p.c)} · ${esc(p.p)}${marcaInv}${p.sede !== E.sede && !esInv ? ' <span class="badge bg-info-subtle text-info-emphasis" title="Su planta principal es ' + esc(p.p) + '; también va a las sesiones de esta sede">de otra planta</span>' : ''}${p.activo ? '' : ' · <span class="badge text-bg-secondary">Desvinculado</span>'}${x.aplica ? (isoDe(p.fi) ? '' : ' · <span class="pildora e-na">sin fecha de ingreso</span>') : ' · <span class="pildora e-na">no aplica: ' + esc(x.nota || x.mo) + '</span>'}${x.xFecha && x.xFecha !== x.f ? ' · <span class="text-warning-emphasis">en la hoja: ' + esc(x.xFecha) + '</span>' : ''}${cambiada ? ' · <span class="text-warning-emphasis fw-semibold">sin guardar</span>' : ''}${avisoRestr(p)}</div></div>
+            <div class="flex-grow-1"><a href="#" class="fw-semibold text-reset text-decoration-none" data-accion="ficha" data-tipo="HOLCIM" data-j="${p.j}" title="Ver su ficha y todas sus sesiones">${esc(nombreBonito(p.n))}</a><div class="small text-muted">C.C. ${esc(p.c)} · ${esc(p.p)}${marcaInv}${p.sede !== E.sede && !esInv ? ' <span class="badge bg-info-subtle text-info-emphasis" title="Su planta principal es ' + esc(p.p) + '; también va a las sesiones de esta sede">de otra planta</span>' : ''}${p.activo ? '' : ' · <span class="badge text-bg-secondary">Desvinculado</span>'}${x.aplica ? (isoDe(p.fi) ? '' : ' · <span class="pildora e-na">sin fecha de ingreso</span>') : x.antesIngreso ? ' · <span class="pildora e-na">Ingresó a la brigada después (el ' + esc(p.fi) + '): esta sesión no le cuenta</span>' : ' · <span class="pildora e-na">no aplica: ' + esc(x.nota || x.mo) + '</span>'}${x.xFecha && x.xFecha !== x.f ? ' · <span class="text-warning-emphasis">en la hoja: ' + esc(x.xFecha) + '</span>' : ''}${cambiada ? ' · <span class="text-warning-emphasis fw-semibold">sin guardar</span>' : ''}${avisoRestr(p)}</div></div>
             <button class="btn ${v ? 'btn-success' : 'btn-outline-secondary'} btn-asistio" data-accion="asis-alternar" data-j="${p.j}" aria-pressed="${v}" ${habil ? '' : 'disabled'}>${v ? '<i class="fa-solid fa-check me-1"></i>Asistió' : '<i class="fa-regular fa-square me-1"></i>No asistió'}</button></div>`;
         }).join('') + `<p class="text-muted" id="asis-vacio" style="${conInfo.length ? 'display:none' : ''}">No hay brigadistas para mostrar.</p></div>
         <div class="tarjeta p-3 mb-3">
@@ -1092,8 +1103,8 @@
         (!q || norm([g.s.clave, g.s.titulo, g.pl, g.sede, g.iso.split('-').reverse().join('/'), g.obs].concat(g.gente.map(o => o.p.n + ' ' + o.p.c)).join(' ')).includes(q)));
       const suma = k => vistas.reduce((n, g) => n + g[k], 0), completas = vistas.filter(g => g.estado === 'completa').length;
       $('lis-conteo').textContent = vistas.length + ' lista(s)' + (todo.sinFecha ? ' · ' + todo.sinFecha + ' convocatoria(s) sin fecha en el cronograma no salen' : '');
-      $('lis-cifras').innerHTML = [['Listas', vistas.length, completas + ' completas', 'var(--s-azul)'], ['Asistieron', suma('si'), 'marcados en SIGBE', 'var(--s-ok)'],
-        ['No asistieron', suma('no'), 'convocados sin marca', 'var(--s-mal)']]
+      $('lis-cifras').innerHTML = [['Listas', vistas.length, completas + ' con todos presentes', '#1f2933'], ['Asistieron', suma('si'), 'marcados en SIGBE', 'var(--s-ok)'],
+        ['No asistieron', suma('no'), 'convocados sin marca de asistencia', 'var(--s-mal)']]
         .map(k => `<div class="col-12 col-md-4"><div class="kpi"><div class="eti">${k[0]}</div><div class="num" style="color:${k[3]}">${k[1]}</div><div class="small text-muted">${k[2]}</div></div></div>`).join('');
       const filtrado = !!(q || mes || mod || est);
       $('lis-excel-txt').textContent = 'Descargar Excel (' + (filtrado ? 'lo filtrado' : 'todo') + ')';
@@ -1104,9 +1115,7 @@
       $('lis-cuerpo').innerHTML = (vistas.length ? vistas.slice(0, listas.max).map((g, k) => `<details class="tarjeta mb-2" data-k="${k}">
           <summary class="p-3 d-flex flex-wrap align-items-center gap-2" style="cursor:pointer">
             <span class="fw-semibold me-auto">${esc(g.iso.split('-').reverse().join('/'))} · <span class="badge text-bg-dark">${esc(g.s.clave)}</span> ${esc(g.s.titulo)} <span class="text-muted fw-normal small d-block d-md-inline">${esc(g.pl)} · Sesión ${g.s.n}${g.modalidad ? ' · ' + g.modalidad : ''}</span></span>
-            ${pastilla(g.gente.length + ' en la lista', 'bg-light text-dark border')}
-            ${g.si ? pastilla(g.si + ' asistieron', 'bg-success-subtle text-success-emphasis') : ''}
-            ${g.estado === 'completa' ? pastilla('Completa: todos asistieron', 'bg-success-subtle text-success-emphasis') : g.no ? pastilla(g.no + ' no asistieron', 'bg-danger-subtle text-danger-emphasis') : ''}
+            ${g.estado === 'completa' ? pastilla('<i class="fa-solid fa-check me-1"></i>Todos asistieron (' + g.si + ')', 'bg-success-subtle text-success-emphasis') : pastilla(g.si + ' de ' + g.gente.length + ' asistieron', 'bg-light text-dark border')}
             ${g.firmada ? pastilla('<i class="fa-solid fa-file-signature me-1"></i>Lista firmada subida', 'bg-info-subtle text-info-emphasis') : ''}
             <button class="btn btn-sm btn-outline-primary" data-accion="lis-pdf" data-k="${k}"><i class="fa-solid fa-file-pdf me-1"></i>PDF Holcim</button>
           </summary>
@@ -1305,7 +1314,7 @@
         DIVISIONES_HOLCIM.map(d => `<option value="${d[0]}" ${igual && igual[0] === d[0] ? 'selected' : ''}>${d[1]}</option>`).join('');
     }
     // En la lista de brigadistas, cada división de Holcim con su color (todas son personal propio de Holcim)
-    const COLOR_DIVISION = { HOLCIM: 'text-bg-primary', TRANSCEM: 'bg-warning-subtle text-warning-emphasis border border-warning-subtle', GEOCYCLE: 'bg-success-subtle text-success-emphasis border border-success-subtle', FUNDACION: 'division-fundacion' };
+    const COLOR_DIVISION = { HOLCIM: 'bg-primary-subtle text-primary-emphasis border border-primary-subtle', TRANSCEM: 'division-transcem', GEOCYCLE: 'bg-success-subtle text-success-emphasis border border-success-subtle', FUNDACION: 'division-fundacion' };
     function badgeDivision(p, empresa) {
       const g = grupoDe(p), raro = String(empresa || '').trim() && !DIVISIONES_HOLCIM.some(d => d[0] === String(empresa).trim().toUpperCase());
       return `<span class="badge ${COLOR_DIVISION[g]}" title="${g === 'HOLCIM' ? 'Holcim' : 'División de Holcim: ' + NOMBRE_GRUPO[g]}${raro ? ' (en la hoja dice «' + esc(empresa) + '»)' : ''}">${NOMBRE_GRUPO[g]}</span>`;
@@ -2780,7 +2789,7 @@
           ${a.items.filter(x => x.tipo === t).map(x => `${fila(x)}<td>${esc(x.sede)}</td><td>${esc(x.pl + ' · ' + x.ses)}</td><td>${x.cl ? '<span class="badge text-bg-dark me-1">' + esc(x.cl) + '</span>' : ''}${esc(x.ent)}</td><td>${esc(x.f || (x.mes ? 'Sin fecha (' + x.mes + ')' : 'Sin fecha'))}</td><td>${esc(x.amb || '—')}</td><td>${esc(x.e || '—')}</td><td>${paraQuien(x)}</td></tr>`).join('')}</tbody></table></div></details>`).join('');
       const suyo = d => { const c = { holcim: 0, ambipar: 0, discordancia: 0 }; vivos.forEach(x => { if ((x.para || []).indexOf(d.usuario) !== -1) c[x.tipo]++; }); return c; };
       const envios = a.envios.length ? '<div class="small mb-2">' + a.envios.map(d => ({ ...d, n: suyo(d) })).map(d => `<label class="form-check d-flex align-items-start gap-2 mb-1"><input type="checkbox" class="form-check-input mt-1 al-persona" value="${esc(d.usuario)}" ${fuera(d.usuario) ? '' : 'checked'}>
-          <span class="${fuera(d.usuario) ? 'text-muted text-decoration-line-through' : ''}"><b>${esc(d.nombre)}</b> <span class="text-muted">(${esc(d.org)} · ${esc(d.correo)} · ${d.sedes.length ? esc(d.sedes.join(', ')) : 'todas las sedes'})</span>: ${[d.n.holcim ? d.n.holcim + ' sin Fecha Holcim' : '', d.n.ambipar ? d.n.ambipar + ' sin Fecha Ambipar' : '', d.n.discordancia ? d.n.discordancia + ' con fechas distintas' : ''].filter(Boolean).join(', ') || 'nada (desmarcaste lo suyo)'}</span></label>`).join('') + '<div class="text-muted">Quita la marca a quien no quieras enviarle esta vez.</div></div>'
+          <span class="${fuera(d.usuario) ? 'text-muted text-decoration-line-through' : ''}"><b>${esc(d.nombre)}</b> <span class="text-muted">(${esc(d.org)} · ${esc(d.correo)} · ${d.sedes.length ? esc(d.sedes.join(', ')) : 'todas las sedes'})</span>: ${[d.n.holcim ? d.n.holcim + ' sin Fecha Holcim' : '', d.n.ambipar ? d.n.ambipar + ' sin Fecha Ambipar' : '', d.n.discordancia ? d.n.discordancia + ' con fechas distintas' : ''].filter(Boolean).join(', ') || 'no va en el correo: no tiene pendientes marcados'}</span></label>`).join('') + '<div class="text-muted">Quita la marca a quien no quieras enviarle esta vez.</div></div>'
         : '<p class="small text-muted">Nadie: no hay pendientes, o nadie con correo y avisos activos en esas sedes.</p>';
       const copia = alertas.editarCopia
         ? `<div class="d-flex flex-wrap gap-2 small mb-2" id="al-copia-lista">${a.candidatos.map(d => `<label class="form-check m-0 d-inline-flex align-items-center gap-1"><input type="checkbox" class="form-check-input mt-0" value="${esc(d.usuario)}" ${a.copia.some(c => c.usuario === d.usuario) ? 'checked' : ''}>${esc(d.nombre)} <span class="text-muted">(${esc(d.correo)})</span></label>`).join('') || '<span class="text-muted">No hay usuarios de Holcim con correo.</span>'}</div>
@@ -2808,9 +2817,9 @@
         ${huerf ? `<div class="alert alert-warning small py-2">${huerf} pendiente(s) no tienen a nadie de su lado en esa sede (sin usuario de Holcim con correo, o sin Ambipar): ${a.copia.length ? 'igual van en el correo, y los ven los de copia.' : 'elige quién va con copia para que alguien los vea.'}</div>` : ''}
         <h3 class="h6 fw-bold mt-3">Siempre con copia a</h3>${copia}
         <h3 class="h6 fw-bold mt-3">Detalle</h3>${detalle ? '<p class="small text-muted mb-2">Quítale la marca a un pendiente para que no vaya en ningún correo. Los que quedan marcados son los que se envían.</p>' : ''}${detalle || '<p class="text-success small"><i class="fa-solid fa-check me-1"></i>Nada pendiente en ese mes.</p>'}`;
-      $('al-pie').textContent = (a.cupo >= 0 ? 'Cupo de correos hoy: ' + a.cupo + ' (se usarían ' + usa + ').' : '') + (a.ultimo ? ' Última vez: ' + a.ultimo + '.' : '');
+      $('al-pie').textContent = (a.cupo >= 0 ? 'Cupo de correos hoy: ' + a.cupo + (usa ? ' (este correo usa ' + usa + ').' : '.') : '') + (a.ultimo ? ' Última vez: ' + a.ultimo + '.' : '');
       $('al-enviar').disabled = !correos || alertas.editarCopia;
-      $('al-enviar').innerHTML = `<i class="fa-solid fa-paper-plane me-1"></i>Enviar ${correos} correo${correos === 1 ? '' : 's'}`;
+      $('al-enviar').innerHTML = `<i class="fa-solid fa-paper-plane me-1"></i>${correos ? 'Enviar el correo (' + usa + ' destinatario' + (usa === 1 ? '' : 's') + ')' : 'Enviar'}`;
       if (caja) caja.scrollTop = arriba;
       if ($('al-record')) $('al-record').onchange = cambiarRecordatorio;
       document.querySelectorAll('#al-cuerpo .al-persona').forEach(c => { c.onchange = () => {
@@ -2986,7 +2995,7 @@
     }
     function origenRestr(m) {
       if (!m) return '';
-      return m.o === 'gstor' ? '<span class="badge bg-light text-secondary border fw-normal ms-1" title="Viene de GSTOR (D6)">GSTOR</span>'
+      return m.o === 'gstor' ? '<span class="badge bg-light text-secondary border fw-normal ms-1" title="Viene del examen médico registrado en GSTOR (D6)">del examen médico</span>'
         : `<span class="badge bg-light text-secondary border fw-normal ms-1" title="Ajustada en SIGBE${m.u ? ' por ' + esc(m.u) : ''}${m.f ? ' el ' + esc(fechaCorta(m.f)) : ''}${m.g ? '. GSTOR dice: ' + esc(m.g) : ''}">ajustada en SIGBE</span>`;
     }
     function avisoRestr(p) {
@@ -3004,7 +3013,7 @@
           <i class="fa-solid fa-notes-medical fa-lg mt-1 ${p.restr.vigente ? 'text-danger' : 'text-secondary'}" aria-hidden="true"></i>
           <div class="flex-grow-1" style="min-width:220px"><div class="fw-semibold">${esc(nombreBonito(p.n))} <span class="small text-muted fw-normal">· C.C. ${esc(p.c)} · ${esc(p.p)}</span></div>
             <div>${esc(p.restr.r)}${origenRestr(p.restr)}</div>
-            <div class="small text-muted">${p.restr.o === 'gstor' ? 'De GSTOR (D6)' + (p.restr.ev ? ' · examen médico: vence el ' + esc(fechaCorta(p.restr.ev)) : '')
+            <div class="small text-muted">${p.restr.o === 'gstor' ? 'Del examen médico (GSTOR)' + (p.restr.ev ? ' · el examen vence el ' + esc(fechaCorta(p.restr.ev)) : '')
               : (p.restr.h ? (p.restr.vigente ? 'Vigente hasta el ' : 'Venció el ') + esc(fechaCorta(p.restr.h)) : 'Sin fecha de fin') + ' · ajustada en SIGBE por ' + esc(p.restr.u || '—') + (p.restr.f ? ' el ' + esc(fechaCorta(p.restr.f)) : '') + (p.restr.g && p.restr.g !== p.restr.r ? ' · GSTOR dice: ' + esc(p.restr.g) : '')}</div></div>
           ${puedeRestr() ? `<button class="btn btn-sm btn-outline-secondary" data-accion="restr-editar" data-c="${esc(String(p.c))}"><i class="fa-solid fa-pen me-1"></i>Editar</button>` : ''}
         </div>`).join('') + '</div>'
@@ -3078,7 +3087,7 @@
       inicio: {
         para: 'Por dónde empezar: lo que puedes hacer, lo que viene esta semana y lo que necesita atención. Abajo, «Cómo vamos»: los indicadores.',
         puede: [
-          'Tocar una tarea de «¿Qué quiere hacer?» para ir directo; cada una dice cuánto hay pendiente.',
+          'Tocar una tarea de «¿Qué quieres hacer?» para ir directo; cada una dice cuánto hay pendiente.',
           'En «Necesita atención», cada botón te lleva a la lista exacta de lo que falta (por ejemplo, las sesiones pasadas sin asistencia).',
           'Cambiar de pestaña: <b>Asistencia</b> y <b>Próximas capacitaciones</b>.',
           ['gh', 'Ver la <b>Cobertura</b> (si cada planta tiene los brigadistas que pide la meta) y la <b>Revisión de datos</b> (lo que conviene corregir).'],

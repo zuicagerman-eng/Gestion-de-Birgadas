@@ -126,6 +126,7 @@
     /* Tablas */
     .tabla-fija { max-height: 70vh; overflow: auto; }
     .division-fundacion { background: #efe7fb; color: #4a2380; border: 1px solid #d9c8f3; }
+    .division-transcem { background: #ddf3f3; color: #0b5454; border: 1px solid #b3dede; }
     .tabla-fija thead th { position: sticky; top: 0; background: #f8fafc; z-index: 1; }
     th.ordenable { cursor: pointer; user-select: none; white-space: nowrap; }
     th.ordenable[aria-sort="ascending"]::after { content: " ▲"; font-size: .7em; }
@@ -413,6 +414,12 @@
     @media (max-width: 400px) { .chip { white-space: normal; text-align: left; } }
     .matriz .small { font-size: .75rem; }
     /* Tomar asistencia en pantallas anchas: dos columnas (menos que bajar; el botón queda cerca del nombre) */
+    /* Inicio en el celular: primero lo pendiente (Esta semana y Necesita atención), después las tareas */
+    @media (max-width: 767.98px) {
+      #v-inicio[style*="block"] { display: flex !important; flex-direction: column; }
+      #v-inicio > .heroe { order: -2; }
+      #v-inicio > .inicio-pendiente { order: -1; }
+    }
     .lista-personas { display: grid; gap: .5rem; }
     .lista-personas > .fila-persona { flex-wrap: nowrap !important; }
     .lista-personas > .fila-persona > .flex-grow-1 { min-width: 0; overflow-wrap: anywhere; }
@@ -568,9 +575,9 @@
                 <div class="heroe-sub" id="inicio-sub"></div>
               </div>
             </div>
-            <h2 class="seccion-titulo" id="t-acciones">¿Qué quiere hacer?</h2>
+            <h2 class="seccion-titulo" id="t-acciones">¿Qué quieres hacer?</h2>
             <div class="row g-3 mb-4" id="inicio-acciones" aria-labelledby="t-acciones"></div>
-            <div class="row g-3 mb-4">
+            <div class="row g-3 mb-4 inicio-pendiente">
               <div class="col-lg-7"><div class="tarjeta p-3 h-100">
                 <div class="d-flex align-items-center justify-content-between gap-2 mb-1"><h2 class="h6 fw-bold mb-0"><i class="fa-solid fa-calendar-week me-2 text-primary" aria-hidden="true"></i>Esta semana</h2><a href="#" data-ir="cronograma" class="small">Ver cronograma</a></div>
                 <div id="inicio-semana"></div>
@@ -989,7 +996,11 @@
               <div class="alert alert-secondary small" id="conf-no-principal" style="display:none;"><i class="fa-solid fa-circle-info me-1"></i>Los archivos, la tarea automática y los usuarios los cambia solo el gestor. Aquí puedes cambiar tu clave.</div>
               <div class="tarjeta p-3 mb-3 no-proveedor">
                 <h2 class="h6 fw-bold mb-1"><i class="fa-solid fa-users-gear me-2 text-primary"></i>Usuarios</h2>
-                <p class="small text-muted mb-2">Tres tipos de usuario: <b>Gestor</b> (todo, y crea o elimina usuarios; el principal puede nombrar otros gestores con el tipo «Gestor») · <b>Holcim</b> (ve y cambia todo, menos usuarios y configuración; entra con la <b>clave del gestor</b>) · <b>Ambipar – proveedor</b> (toma asistencia y en el cronograma pone la Fecha Ambipar, el estado y las observaciones, programa sesiones y crea módulos; no cambia la Fecha Holcim. Solo ve Inicio, Tomar asistencia, Listas, Avance por planta, Cronograma, Restricciones, Temarios y su clave). En el historial queda quién hizo cada cambio.</p>
+                <ul class="small text-muted mb-2 ps-3">
+                  <li><b>Gestor</b>: todo, también usuarios y configuración.</li>
+                  <li><b>Holcim</b>: ve y cambia todo menos usuarios y configuración. Entra con la <b>clave del gestor</b>.</li>
+                  <li><b>Ambipar</b>: toma asistencia, pone la Fecha Ambipar, programa sesiones y crea módulos. No cambia la Fecha Holcim ni los brigadistas.</li>
+                </ul>
                 <div id="usr-pendientes" class="mb-2"></div>
                 <div class="table-responsive"><table class="table table-sm small align-middle mb-2"><thead><tr><th>Usuario</th><th>Nombre y correo</th><th>Tipo</th><th>Sedes</th><th>Avisos</th><th>Estado</th><th></th></tr></thead><tbody id="usr-tabla"></tbody></table></div>
                 <div id="usr-sin-correo" class="alert alert-warning small py-2" style="display:none;"><i class="fa-solid fa-envelope-circle-check me-1"></i>Los avisos por correo aún no están autorizados: en el editor de Apps Script ejecuta <b>probarCorreo</b> una vez (te llega un correo de prueba).</div>

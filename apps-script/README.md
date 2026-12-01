@@ -301,6 +301,17 @@ las 8) que:
   también a quienes no les toca» en una fila; quien no aplica se ve en gris claro, legible.
 - Filtros que se reparten el ancho (ya no queda un desplegable solo en otra fila). En el Inicio, la cifra de cada sede
   no se parte. El número de Administración en el menú son los **errores** de la revisión (el mismo del Inicio).
+- Revisión con ojos nuevos (lectura y comprensión), lo que se cambió: en el celular el **Inicio abre con lo pendiente**
+  (Esta semana y Necesita atención) y después las tareas; la tarjeta del cronograma se llama **Cronograma**; las cifras
+  cuadran (la pestaña Revisión muestra los mismos errores que «Necesita atención»; «Brigadistas propios activos» dice
+  cuántos aún no tienen módulos dictados); colores solo cuando dicen algo (verde/naranja/rojo por estado); textos sin
+  jerga («sesiones sin fecha: le toca a Holcim ponerla», «esperan la fecha de Ambipar», restricción «del examen médico»,
+  «Ingresó a la brigada después: esta sesión no le cuenta»); trato de tú en toda la app («¿Qué quieres hacer?»).
+- **Tomar asistencia**: arriba, **«Más cerca de hoy»** (hasta 3 sesiones de una semana atrás a una adelante); los
+  filtros sin nada no se muestran; «Imprimir para firmar» y el CSV van en **Más**.
+- **Listas de asistencia**: una sola etiqueta por lista («6 de 11 asistieron» o «Todos asistieron»).
+- **Brigadistas**: Holcim en azul suave y Transcem en verde azulado (ya no en el amarillo de «Completar»).
+- **Alertas**: «Enviar el correo (N destinatarios)» y el cupo dice cuántos usa este correo.
 
 ## Carpeta de Drive «Brigadas» (4.25)
 
