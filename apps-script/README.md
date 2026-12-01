@@ -1,4 +1,4 @@
-# SIGBE — Sistema de Gestión de Brigadas (versión 4.25.0)
+# SIGBE — Sistema de Gestión de Brigadas (versión 4.26.0)
 
 Aplicación web de Google Apps Script para gestionar las brigadas de emergencia: asistencia a capacitaciones,
 avance por persona, brigadistas, cronograma, cobertura, revisión de datos e historial de cambios. Es el
@@ -224,17 +224,16 @@ avisa por correo **a quien le toca**:
 | Falta la **Fecha Ambipar** (hay Fecha Holcim) | solo a Ambipar |
 | Las dos fechas **no coinciden** | a los dos |
 
-- Antes de enviar muestra cuántos hay de cada uno, el detalle y **a quién le llega qué**. A cada persona le llega **un
-  solo correo** con lo suyo (de sus sedes), **siempre con copia** a los usuarios que el gestor elige en «Siempre con
-  copia a» (propiedad `SIGBE_ALERTAS_COPIA`; a nadie se le copia su propio correo). Quien envía no se manda a sí mismo.
+- Desde 4.26 sale **un solo correo para todos** (no uno por persona): en «Para» los de Holcim y Ambipar a quienes les
+  toca algo, en «CC» los de «Siempre con copia a» (propiedad `SIGBE_ALERTAS_COPIA`), todos a la vista. El correo trae un
+  grupo por tipo de pendiente que dice **a quién le toca**, con sede, planta, sesión, tema y las dos fechas. Quien envía
+  no se pone a sí mismo (salvo que esté en copia).
 - En el detalle, **cada pendiente tiene su casilla** (y una para todos los de cada grupo): el que se desmarca no va en
   ningún correo, y a quien no le queda nada no le llega correo.
-- En el detalle, cada sesión dice **a quién le llega** («Le llega a»). En la lista de personas hay una casilla por cada
-  una, todas marcadas: si el gestor le quita la marca a alguien, esta vez no se le envía (sale tachado en la lista y en
-  el detalle) y el botón muestra cuántos correos salen
-  de verdad.
-- Lo que no tiene a quién llegar de su lado (una sede sin usuario de Holcim con correo, o sin nadie de Ambipar) les
-  llega a los de copia en un correo aparte.
+- En el detalle, cada sesión dice **a quién le toca** («Le toca a»). En la lista de personas hay una casilla por cada
+  una, todas marcadas: si el gestor le quita la marca a alguien, esta vez no va en el correo (sale tachado).
+- Lo que no tiene a nadie de su lado en esa sede (sin usuario de Holcim con correo, o sin nadie de Ambipar) igual va en
+  el correo, marcado, y lo ven los de copia.
 - Si el cupo diario de correos de la cuenta de la app no alcanza, no se envía nada y se avisa. Queda en el historial
   («Alertas de pendientes») y en la ventana se ve cuándo se enviaron la última vez. Solo sale cuando el gestor pulsa el
   botón (no hay envío automático).
@@ -279,17 +278,29 @@ las 8) que:
 - Busca las sesiones que fueron **hace 1, 2 o 3 días**, le aplican a la planta y **no tienen ninguna asistencia
   registrada** (cuentan también los de «otras plantas»; las canceladas y las de hoy no). Apenas alguien registra la
   asistencia, la sesión sale; a los 3 días deja de avisarse (y sigue en «Necesita atención» del Inicio).
-- Envía **un correo por persona** con sus sesiones a los usuarios de **Holcim de esa sede** y de **Ambipar**, con
-  correo y avisos activos (la casilla «avisos» de cada usuario decide), con el enlace a SIGBE y si es el recordatorio
-  1, 2 o el último.
-- A los de **«Siempre con copia a»** les llega **un solo resumen** con todas las sesiones y a quién se le avisó (no
-  una copia de cada correo), y si alguna sede no tiene usuario de Holcim o de Ambipar con correo.
+- Envía **un solo correo para todos** (4.26): en «Para» los usuarios con correo y avisos activos de esas sedes
+  (Holcim, Ambipar y los gestores, que tienen todas) y en «CC» los de **«Siempre con copia a»**. Trae un grupo por
+  sede con la **planta**, el módulo y la sesión, la fecha, si es el aviso 1, 2 o el último, y **quién responde** por
+  esa sede (Holcim y Ambipar, o «nadie con correo»), más el enlace a SIGBE.
 - Una sola vez por día; si el cupo de correos no alcanza, no envía nada y lo dice. Queda en el historial
   («Recordatorio de asistencia») y en la ventana se ve la última vez y cuántas sesiones irían hoy. **Enviar ahora**
   lo manda en el momento (para probar o ponerse al día).
 - Propiedades: `SIGBE_RECORDATORIOS` (encendido), `SIGBE_RECORD_HOY` (día del último envío), `SIGBE_RECORD_ULTIMO`.
   El activador solo lo corre la tarea programada o la cuenta dueña; desde la app solo los gestores lo encienden,
   apagan o envían a mano.
+
+## Diseño (4.26)
+
+- Letra de **12 px o más** en todo (las etiquetas de colores, el menú, el calendario) y contraste de **4,5:1** como
+  mínimo; los nombres de las personas se muestran en mayúsculas y minúsculas (más fáciles de leer; en las hojas siguen
+  igual).
+- Botones con bordes suaves; en pantallas táctiles nada mide menos de 40 px.
+- **Celular**: una sola fila arriba (menú, sede, leer de nuevo y salir) y sin el texto de ayuda bajo cada título (sigue
+  en «¿Cómo funciona?»). Las etiquetas largas se parten en vez de salirse de la pantalla (también a 320 px).
+- **Tomar asistencia**: buscar, «Marcar todos / Quitar todos» juntos, «Traer de otra planta» y el interruptor «Ver
+  también a quienes no les toca» en una fila; quien no aplica se ve en gris claro, legible.
+- Filtros que se reparten el ancho (ya no queda un desplegable solo en otra fila). En el Inicio, la cifra de cada sede
+  no se parte. El número de Administración en el menú son los **errores** de la revisión (el mismo del Inicio).
 
 ## Carpeta de Drive «Brigadas» (4.25)
 
@@ -349,17 +360,21 @@ propiedad `ID_SIGBE`. Tiene el nombre en la columna A y el valor en la B, una fi
 Cada usuario tiene **correo** (sirve también para entrar: usuario o correo, con la misma clave) y **sedes** (las de la app,
 que ya unifican los nombres de las hojas: p. ej. Valle = RMX - Valle, Palmira y Calisur; ninguna = todas). Al entrar, la app
 muestra sus sedes. Cuando alguien **crea un módulo o una sesión, pone o cambia la Fecha Holcim, la Fecha Ambipar o el estado
-de una sesión, o toma asistencia**, les llega un correo a los usuarios con correo y "Recibe avisos" de esa sede (Holcim,
-Ambipar y el gestor), menos a quien hizo el cambio. Un módulo nuevo avisa a todas las sedes. Cada envío queda en el
-historial ("Aviso por correo").
+de una sesión, o toma asistencia**, sale un aviso por correo a los usuarios con correo y "Recibe avisos" de esa sede
+(Holcim, Ambipar y los gestores) y a los de «Siempre con copia a». Un módulo nuevo avisa a todas las sedes. Cada envío
+queda en el historial ("Aviso por correo").
 
-Los avisos **no salen en el momento** (mandar correos tarda y gasta el cupo): se juntan y a los 5 minutos
-(`SIGBE_MINUTOS_AVISOS`) sale **un solo correo por persona** con todo lo que le toca ("Resumen de N cambio(s)"). Lo
-envía la tarea `sigbeAvisosPendientes`, que la app programa sola; la tarea de cada hora también envía lo que haya quedado.
+**Un solo correo para todos (4.26).** Los avisos no salen en el momento (mandar correos tarda y gasta el cupo): se
+juntan y a los 5 minutos (`SIGBE_MINUTOS_AVISOS`) sale **un único correo** con todos juntos y a la vista (en «Para»
+los de las sedes, en «CC» los de copia), con un grupo por sede y una fila por cambio: cuándo, **planta**, qué pasó
+(módulo, sesión, fecha de la sesión y cuántos asistieron, con sus nombres) y quién lo hizo. Lo envía la tarea
+`sigbeAvisosPendientes`, que la app programa sola; la tarea de cada hora también envía lo que haya quedado. Igual el
+certificado (con el archivo adjunto y la planta), el recordatorio y las alertas. Solo los correos de clave (acceso,
+clave nueva) siguen siendo uno por persona.
 
 Los correos salen de la cuenta que ejecuta la app (MailApp). Para autorizarlos, el dueño ejecuta una vez **probarCorreo**
 en el editor (manda un correo de prueba). Google limita los envíos por día (unos 100 en cuentas Gmail personales, 1.500 en
-Google Workspace): se manda un correo por persona y por guardado, no uno por dato.
+Google Workspace) y **cada destinatario cuenta**: un correo a 6 personas gasta 6 del cupo.
 
 ## Dónde queda lo que se programa
 
@@ -388,6 +403,11 @@ navegador, sin volver a leer las hojas. Arriba se ve la hora de los datos y el b
 Cada guardado abre solo los archivos que necesita (el corte lo deja en uno), escribe las filas seguidas de una vez,
 lee las propiedades del script una sola vez y no copia el archivo de respaldo con el bloqueo tomado (eso lo hace la
 tarea de cada hora). Los correos se envían aparte. En el navegador, las búsquedas esperan a que se deje de escribir.
+
+Medido en 4.26 con datos de prueba (930 brigadistas): en el navegador cada pantalla se dibuja en menos de 50 ms y
+marcar a una persona tarda unos 3 ms; lo que se demora es la lectura de Google cuando la copia en caché venció. Al
+abrir una sesión, las evidencias (lista firmada, fotos, certificado) se leen en un bloque en vez de fila por fila
+(de hasta 41 lecturas a 3).
 
 ## Qué sesiones aplican
 

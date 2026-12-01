@@ -367,6 +367,73 @@
       .titulo-vista { font-size: 1.25rem; }
     }
     @media (max-width: 359.98px) { .barra-abajo button { font-size: .62rem; } }
+    /* ══ Diseño (4.26): más fácil de leer — letra de 12 px o más, contraste 4,5:1, bordes suaves, menos ruido en el celular ══ */
+    :root { --bs-secondary-rgb: 84, 94, 105; --bs-link-color: #0a58ca; --bs-link-hover-color: #084298; --bs-link-color-rgb: 10, 88, 202; --bs-link-hover-color-rgb: 8, 66, 152; }
+    a { color: #0a58ca; }
+    .badge { font-size: max(.75em, .75rem); font-weight: 600; }
+    .small .small, .small small, small .small { font-size: inherit; }
+    .sidebar .nav-grupo { font-size: .75rem; color: #a3b3c1; }
+    .fecha-chip .mes, .evid-tipo, .cal-chip, .cal-mas, .cal-dsem, .cal-ag-dia, .cal-tira-dia, .cal-tira-dia .n, .heroe-eti, .nav-plegable .badge { font-size: .75rem; }
+    .btn-completar { font-size: .78rem; }
+    .e-na { color: #555f6a; }
+    .btn { font-weight: 500; }
+    .btn-sm { border-radius: 8px; }
+    .btn-outline-secondary { --bs-btn-color: #3f4b57; --bs-btn-border-color: #cdd5de; --bs-btn-hover-color: #1f2933; --bs-btn-hover-bg: #eef1f5; --bs-btn-hover-border-color: #b9c3ce;
+      --bs-btn-active-color: #1f2933; --bs-btn-active-bg: #e2e7ee; --bs-btn-active-border-color: #b9c3ce; --bs-btn-disabled-color: #6f7984; --bs-btn-disabled-border-color: #dde3ea; }
+    .btn-outline-primary { --bs-btn-color: #0a58ca; --bs-btn-border-color: #9ec1f7; --bs-btn-hover-bg: #0b5ed7; --bs-btn-hover-border-color: #0b5ed7; --bs-btn-disabled-color: #5b7fb8; --bs-btn-disabled-border-color: #c9dcfa; }
+    .btn-outline-success { --bs-btn-color: #146c43; --bs-btn-border-color: #8fc9a8; --bs-btn-hover-bg: #157347; --bs-btn-hover-border-color: #157347; --bs-btn-disabled-color: #4f8a6c; --bs-btn-disabled-border-color: #c5e3d2; }
+    .btn-outline-danger { --bs-btn-color: #b02a37; }
+    .form-control, .form-select { border-color: #cfd6de; }
+    .form-control-sm, .form-select-sm { border-radius: 8px; }
+    .fila-sede-txt { width: 230px; flex: none; white-space: nowrap; }
+    .fila-persona.inactiva { opacity: 1; background: #f5f6f8; }
+    .fila-persona.inactiva, .fila-persona.inactiva .text-muted, .fila-persona.inactiva a { color: #555f6a !important; }
+    /* Filtros: los campos se reparten el ancho (sin un desplegable solo en otra fila) */
+    @media (min-width: 768px) {
+      .filtros > .form-select, .filtros > .form-control, .filtros > .dropdown > .multi-sel { flex: 1 1 150px; max-width: 280px; }
+      .filtros > input[type="search"] { flex: 2 1 220px; max-width: 380px; }
+    }
+    /* Tomar asistencia: buscar, marcar a todos y traer de otra planta en una sola fila ordenada */
+    .asis-herr { gap: 8px 10px; }
+    .asis-herr .asis-ver { margin-left: auto; margin-bottom: 0; }
+    @media (max-width: 575.98px) {
+      .asis-herr #asis-buscar { flex: 1 1 100%; max-width: none; }
+      .asis-herr .btn-group { flex: 1 1 100%; } .asis-herr .btn-group .btn { flex: 1 1 0; }
+      .asis-herr [data-accion="asis-invitar"] { flex: 1 1 100%; }
+      .asis-herr .asis-ver { margin-left: 0; }
+      /* Celular: una sola fila arriba (menú, sede, leer de nuevo y salir) y sin el texto de ayuda bajo cada título */
+      .topbar { flex-wrap: nowrap !important; gap: 6px !important; padding: 8px 10px !important; }
+      .topbar .txt-sede, #frescura > span, .txt-sesion { display: none; }
+      .topbar-sede, .topbar-sede .dropdown { flex: 1 1 0; min-width: 0; }
+      #sel-sede { min-width: 0 !important; max-width: none !important; width: 100%; }
+      .topbar .ms-auto { margin-left: 0 !important; }
+      .sub-vista { display: none; }
+      .fila-sede-txt { width: auto; }
+    }
+    @media (max-width: 400px) { .chip { white-space: normal; text-align: left; } }
+    .matriz .small { font-size: .75rem; }
+    /* Tomar asistencia en pantallas anchas: dos columnas (menos que bajar; el botón queda cerca del nombre) */
+    .lista-personas { display: grid; gap: .5rem; }
+    .lista-personas > .fila-persona { flex-wrap: nowrap !important; }
+    .lista-personas > .fila-persona > .flex-grow-1 { min-width: 0; overflow-wrap: anywhere; }
+    .lista-personas .btn-asistio { flex: none; }
+    @media (min-width: 1400px) {
+      .lista-personas { display: block; columns: 2; column-gap: 10px; }
+      .lista-personas > .fila-persona { break-inside: avoid; margin-bottom: 8px; }
+      .lista-personas > #asis-vacio { column-span: all; }
+    }
+    .cal-tira-dia.fuera { opacity: 1; color: #5f6b76; background: #f1f3f6; } .cal-tira-dia.fuera b { color: #4b5864; }
+    @media (max-width: 767.98px) { .barra-abajo button { font-size: .75rem; letter-spacing: -.02em; } .meta { font-size: .78rem; } }
+    @media (max-width: 359.98px) { .barra-abajo button { font-size: .7rem; } }
+    /* Táctil: nada de menos de 40 px */
+    @media (pointer: coarse) {
+      .btn-sm, .form-select-sm, .form-control-sm, .topbar .btn, .topbar .form-select { min-height: 40px; }
+      .btn-sm { min-width: 40px; }
+      #frescura .btn-link { min-width: 40px; min-height: 40px; }
+      #v-inicio a.small { display: inline-block; padding: 10px 0; }
+      .chip { min-height: 40px; }
+      .pestana { min-height: 44px; }
+    }
     #print-area { display: none; }
     @media print {
       body * { visibility: hidden; }
@@ -379,7 +446,7 @@
   </style>
 </head>
 <body>
-  <span id="version-index" hidden>4.25.0</span><!-- debe coincidir con VERSION_HTML de App.html -->
+  <span id="version-index" hidden>4.26.0</span><!-- debe coincidir con VERSION_HTML de App.html -->
   <a href="#contenido" class="saltar">Saltar al contenido</a>
   <div id="cubierta" role="status" aria-live="polite"><div class="spinner-border text-primary" style="width: 3rem; height: 3rem;"><span class="visually-hidden">Guardando…</span></div></div>
   <div id="avisos" aria-live="polite"></div>
@@ -430,8 +497,8 @@
       <div class="col-md-9 col-lg-10 p-0" id="columna">
         <header class="topbar px-3 py-2 d-flex flex-wrap align-items-center gap-2 position-relative">
           <button class="btn btn-outline-secondary d-md-none" data-bs-toggle="offcanvas" data-bs-target="#menu" aria-label="Abrir menú"><i class="fa-solid fa-bars"></i></button>
-          <div class="d-flex align-items-center gap-2">
-            <span class="small text-muted" id="lbl-sede"><i class="fa-solid fa-location-dot me-1"></i>Sede</span>
+          <div class="d-flex align-items-center gap-2 topbar-sede">
+            <span class="small text-muted" id="lbl-sede"><i class="fa-solid fa-location-dot me-1" aria-hidden="true"></i><span class="txt-sede">Sede</span></span>
             <div class="dropdown">
               <button type="button" id="sel-sede" class="form-select form-select-sm text-start text-truncate" data-bs-toggle="dropdown" data-bs-auto-close="outside" aria-expanded="false" aria-labelledby="lbl-sede sel-sede" style="min-width: 180px; max-width: 260px;">Todas las sedes</button>
               <div class="dropdown-menu shadow py-2" id="sede-menu" style="min-width: 240px; max-height: 70vh; overflow-y: auto;"></div>
@@ -1112,7 +1179,7 @@
   <div class="modal fade" id="modal-alertas" tabindex="-1" aria-labelledby="al-titulo" aria-hidden="true">
     <div class="modal-dialog modal-dialog-centered modal-xl modal-dialog-scrollable"><div class="modal-content">
       <div class="modal-header"><div><h2 class="modal-title h5" id="al-titulo"><i class="fa-solid fa-bell text-warning me-2"></i>Alertas de pendientes del cronograma</h2>
-        <div class="small text-muted">A cada uno lo suyo: <b>sin Fecha Holcim</b> → Holcim de esa sede · <b>sin Fecha Ambipar</b> → solo Ambipar · <b>fechas distintas</b> → los dos. Un correo por persona, con copia a los que elijas.</div></div>
+        <div class="small text-muted">Sale <b>un solo correo para todos</b> (Holcim, Ambipar y los de copia), con la sede, la planta y a quién le toca cada pendiente.</div></div>
         <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Cerrar"></button></div>
       <div class="modal-body">
         <div class="d-flex flex-wrap align-items-end gap-3 mb-3">

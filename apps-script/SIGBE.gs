@@ -30,7 +30,7 @@
  */
 
 // Versión de la app. Debe ser la misma en SIGBE.gs e Index.html; la app avisa si no coinciden.
-const SIGBE_VERSION = '4.25.0';
+const SIGBE_VERSION = '4.26.0';
 const SIGBE_MINUTOS_AVISOS = 5; // los avisos por correo se juntan y salen como resumen a los 5 minutos
 
 const SIGBE_HOJA_HOLCIM = '2026 Brigadistas HOLCIM';
@@ -672,14 +672,22 @@ function sigbeListaEvidencias_(sede, key) {
   const sh = sigbeHojaEvidencias_(false);
   if (!sh || sh.getLastRow() < 2) return [];
   const n = sh.getLastRow() - 1, zona = Session.getScriptTimeZone();
-  const claves = sh.getRange(2, SIGBE_EV.sede, n, 2).getValues(), quitadas = sh.getRange(2, SIGBE_EV.quitada, n, 1).getValues();
+  // Rápido: una sola lectura de las columnas cortas (sin la miniatura, que pesa) y las miniaturas solo de esta sesión
+  const datos = sh.getRange(2, 1, n, SIGBE_EV.kb).getValues(), quitadas = sh.getRange(2, SIGBE_EV.quitada, n, 1).getValues();
   const filas = [];
-  claves.forEach((f, k) => { if (String(f[0]) === sede && String(f[1]) === key && !String(quitadas[k][0]).trim()) filas.push(2 + k); });
-  return filas.slice(-40).map(r => {
-    const v = sh.getRange(r, 1, 1, SIGBE_EV.mini).getValues()[0];
+  datos.forEach((f, k) => { if (String(f[SIGBE_EV.sede - 1]) === sede && String(f[SIGBE_EV.key - 1]) === key && !String(quitadas[k][0]).trim()) filas.push(k); });
+  const ult = filas.slice(-40);
+  if (!ult.length) return [];
+  const minis = {}, a = ult[0], b = ult[ult.length - 1];
+  if (b - a + 1 <= ult.length * 3) { // lo normal: se suben seguidas → un solo bloque
+    const m = sh.getRange(2 + a, SIGBE_EV.mini, b - a + 1, 1).getValues();
+    ult.forEach(k => { minis[k] = m[k - a][0]; });
+  } else ult.forEach(k => { minis[k] = sh.getRange(2 + k, SIGBE_EV.mini).getValue(); });
+  return ult.map(k => {
+    const v = datos[k], mini = String(minis[k] || '');
     return { id: String(v[SIGBE_EV.id - 1]), tipo: sigbeTipoEvid_(v[SIGBE_EV.tipo - 1]), archivo: String(v[SIGBE_EV.archivo - 1]),
       f: v[0] instanceof Date ? Utilities.formatDate(v[0], zona, 'dd/MM/yyyy HH:mm') : '', u: String(v[SIGBE_EV.subio - 1]), kb: Number(v[SIGBE_EV.kb - 1]) || 0,
-      mini: /^data:image\/(jpeg|png|webp);base64,/.test(String(v[SIGBE_EV.mini - 1])) ? String(v[SIGBE_EV.mini - 1]) : '' };
+      mini: /^data:image\/(jpeg|png|webp);base64,/.test(mini) ? mini : '' };
   });
 }
 
@@ -750,7 +758,7 @@ function subirEvidencia(token, d) {
     props_().setProperty('SIGBE_EVID_GEN', String(Date.now()));
     const fila = sh.getLastRow();
     let aviso = destino.aviso;
-    if (tipo === 'cert') aviso += ' ' + sigbeAvisarCertificado_(usuario, sede, etiqueta, String(d.titulo || '').replace(/\s+/g, ' ').trim().slice(0, 120), blob).mensaje;
+    if (tipo === 'cert') aviso += ' ' + sigbeAvisarCertificado_(usuario, sede, etiqueta, String(d.titulo || '').replace(/\s+/g, ' ').trim().slice(0, 120), blob, key).mensaje;
     sigbeBitacora_(usuario, [['Evidencia de sesión', SIGBE_HOJA_EVIDENCIAS, fila, '', '', etiqueta + ' · ' + sede, '', SIGBE_EVID_NOMBRE[tipo] + (tipo === 'cert' ? ' subido' : ' subida') + aviso]]);
     return { exito: true, mensaje: SIGBE_EVID_NOMBRE[tipo] + (tipo === 'cert' ? ' guardado.' : ' guardada.') + aviso, lista: sigbeListaEvidencias_(sede, key), resumen: sigbeEvidenciasResumen_() };
   } catch (e) {
@@ -759,36 +767,31 @@ function subirEvidencia(token, d) {
 }
 
 /**
- * Correo del certificado: a los usuarios de Holcim (y gestores) de esa sede con correo y avisos activos, más los de
- * «Siempre con copia a» de las alertas. Va con el archivo adjunto. Devuelve { enviados, mensaje } (nunca lanza error:
- * el certificado ya quedó guardado aunque el correo falle).
+ * Correo del certificado: UN correo para todos los de esa sede (Holcim, Ambipar y gestores) y los de copia, con el
+ * archivo adjunto y la planta. Devuelve { enviados, mensaje } (nunca lanza error: el certificado ya quedó guardado).
  */
-function sigbeAvisarCertificado_(quien, sede, etiqueta, titulo, blob) {
+function sigbeAvisarCertificado_(quien, sede, etiqueta, titulo, blob, key) {
   try {
-    const principal = prop_('SIGBE_USUARIO');
-    const todos = [sigbePerfil_(principal)].concat(Object.keys(sigbeUsuarios_()).filter(u => u !== principal).map(sigbePerfil_)).filter(x => x && x.correo);
-    const holcim = todos.filter(x => x.rol !== 'proveedor' && x.avisos && (!x.sedes.length || x.sedes.indexOf(sede) !== -1));
-    const copia = sigbeJson_(prop_('SIGBE_ALERTAS_COPIA'), []).map(u => todos.find(x => x.usuario === u)).filter(Boolean);
-    const correos = [], nombres = [];
-    holcim.concat(copia).forEach(x => { const c = String(x.correo).trim().toLowerCase(); if (c && correos.indexOf(c) === -1) { correos.push(c); nombres.push(x.nombre || x.usuario); } });
-    if (!correos.length) return { enviados: 0, mensaje: 'No se avisó a nadie: no hay usuarios de Holcim con correo y avisos activos en ' + sede + ' ni personas «con copia».' };
-    let cupo = 0; try { cupo = MailApp.getRemainingDailyQuota(); } catch (x) { cupo = 0; }
-    if (cupo < 1) return { enviados: 0, mensaje: 'No se pudo avisar por correo: hoy ya no quedan envíos en la cuenta de la app.' };
-    const esc = t => String(t == null ? '' : t).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
     const yo = sigbePerfil_(quien), de = (yo && yo.nombre) || quien;
+    const g = sigbeGrupoCorreo_([sede], { mas: yo && yo.correo ? [yo] : [] });
+    if (!g.n) return { enviados: 0, mensaje: 'No se avisó a nadie: no hay usuarios con correo y avisos activos en ' + sede + ' ni personas «con copia».' };
+    // Las plantas de esa sede con esa sesión (y su fecha), del modelo en caché
+    let plantas = [];
+    try {
+      const m = sigbeCacheLeer_(sigbeClaveModelo_()), i = m && m.sesiones ? m.sesiones.findIndex(x => x.key === key) : -1;
+      if (i !== -1) plantas = Object.keys(m.plantas).filter(pl => (m.plantas[pl].sede || sigbeSede_(pl)) === sede && m.plantas[pl].s[i] && m.plantas[pl].s[i].a)
+        .map(pl => pl + (m.plantas[pl].s[i].f ? ' (' + m.plantas[pl].s[i].f + ')' : ''));
+    } catch (e) { plantas = []; }
     const adjunto = blob.getBytes().length <= SIGBE_EVID_MAX_MB * 1024 * 1024;
-    let url = ''; try { url = ScriptApp.getService().getUrl() || ''; } catch (x) { /* sin URL */ }
-    const asunto = 'SIGBE · Certificado de ' + etiqueta + ' en ' + sede;
-    const intro = de + ' (Ambipar) subió el certificado de la sesión ' + etiqueta + (titulo ? ' «' + titulo + '»' : '') + ' en ' + sede + '.';
-    const nota = adjunto ? 'Va adjunto a este correo y también queda en SIGBE: Tomar asistencia → ' + sede + ' → ' + etiqueta + ' → Evidencias de la sesión.'
-      : 'Pesa mucho para adjuntarlo: está en SIGBE, en Tomar asistencia → ' + sede + ' → ' + etiqueta + ' → Evidencias de la sesión.';
-    const html = '<p>' + esc(intro) + '</p><p>' + esc(nota) + '</p>' + (url ? '<p><a href="' + esc(url) + '">Abrir SIGBE</a></p>' : '') +
-      '<p style="color:#777;font-size:12px">Te llega por tu sede en SIGBE o porque estás en «Siempre con copia a». Si no quieres recibir avisos, pídele al gestor que los apague en tu usuario.</p>';
-    const correo = { to: correos.slice(0, 1).join(','), bcc: correos.slice(1).join(','), name: 'SIGBE', subject: asunto, body: intro + '\n\n' + nota + (url ? '\n\nAbrir SIGBE: ' + url : ''), htmlBody: html };
-    if (adjunto) correo.attachments = [blob];
-    if (!correo.bcc) delete correo.bcc;
-    MailApp.sendEmail(correo);
-    return { enviados: correos.length, mensaje: 'Se avisó por correo a ' + nombres.join(', ') + '.' };
+    const cuerpo = sigbeCorreoHtml_({
+      titulo: 'Certificado ' + etiqueta + ' · ' + sede,
+      intro: de + ' (Ambipar) subió el certificado de esta sesión.' + (adjunto ? ' Va adjunto.' : ''),
+      bloques: [{ filas: [['Sede', sede], ['Planta', plantas.join(', ') || '—'], ['Módulo y sesión', etiqueta + (titulo ? ' · ' + titulo : '')], ['Subió', de + ' (Ambipar)'],
+        ['Dónde verlo', 'SIGBE → Tomar asistencia → ' + sede + ' → ' + etiqueta + ' → Evidencias' + (adjunto ? '' : ' (pesa mucho para adjuntarlo)')]] }],
+      url: sigbeUrlApp_(), grupo: g.nombres, pie: 'Llega a los usuarios con correo y avisos activos de la sede y a los de «Siempre con copia a».',
+    });
+    sigbeEnviarGrupo_(g, 'SIGBE · Certificado ' + etiqueta + ' · ' + sede + (plantas.length === 1 ? ' (' + plantas[0].replace(/ \(.*$/, '') + ')' : ''), cuerpo, adjunto ? [blob] : []);
+    return { enviados: g.n, mensaje: 'Se avisó en un solo correo a ' + g.nombres + '.' };
   } catch (e) {
     return { enviados: 0, mensaje: 'El certificado quedó guardado, pero el correo no salió (' + e.message + ').' };
   }
@@ -996,7 +999,7 @@ function sigbeGuardarAsistencia_(token, cambios) {
     const antesDelIngreso = (p, s) => { const ing = sigbeIso_(p.fechaIngreso), x = infoSesion(p, s); return !!(ing && x && x.i && x.i < ing); };
 
     sigbeRespaldoHoy_(F.asistencia, true);
-    const conflictos = [], bitacora = [], aplicados = [], porSede = {}, escribir = [];
+    const conflictos = [], bitacora = [], aplicados = [], porPlanta = {}, escribir = [];
     let guardados = 0;
     cambios.forEach(c => {
       const s = sesiones[claves.indexOf(c.key)];
@@ -1014,9 +1017,9 @@ function sigbeGuardarAsistencia_(token, cambios) {
       escribir.push({ fila: p.fila, col: s.colAsis, v: c.valor === true });
       p.valores[s.colAsis - 1] = c.valor === true;
       guardados++;
-      const sd = sigbeSede_(p.planta), k = s.clave + ' Sesión ' + s.n + (s.titulo ? ' (' + s.titulo + ')' : '');
-      porSede[sd] = porSede[sd] || {}; porSede[sd][k] = porSede[sd][k] || { si: 0, no: 0, n: [] };
-      porSede[sd][k][c.valor === true ? 'si' : 'no']++; porSede[sd][k].n.push(p.nombre);
+      const kp = p.planta + '|' + s.key; // para el aviso por correo: por planta y sesión, con la fecha y los nombres
+      if (!porPlanta[kp]) { const xi = infoSesion(p, s); porPlanta[kp] = { sede: sigbeSede_(p.planta), pl: p.planta, s: s, f: xi && xi.f ? xi.f : xi && xi.i ? String(xi.i).split('-').reverse().join('/') : '', si: [], no: [] }; }
+      porPlanta[kp][c.valor === true ? 'si' : 'no'].push(p.nombre + (c.en ? ' (vino a ' + String(c.en).replace(/\s+/g, ' ').slice(0, 60) + ')' : ''));
       aplicados.push({ key: c.key, cedula: c.cedula, nombre: c.nombre, fila: p.fila, valor: c.valor === true, anterior: actual === true });
       const en = String(c.en || '').replace(/\s+/g, ' ').trim().slice(0, 80); // invitado de otra planta: dónde asistió
       bitacora.push(['Asistencia', sh.getName(), p.fila, p.cedula, p.nombre, s.clave + ' Sesión ' + s.n + (en ? ' · asistió en ' + en : ''),
@@ -1026,13 +1029,17 @@ function sigbeGuardarAsistencia_(token, cambios) {
     if (guardados) {
       sigbeTrasGuardar_(F, usuario, bitacora);
       sigbeParcharModelo_(modelo, h, escribir); // el modelo de antes de guardar (si estaba en caché), con las casillas nuevas
-      const eventos = [];
-      Object.keys(porSede).forEach(sd => Object.keys(porSede[sd]).forEach(k => {
-        const x = porSede[sd][k];
-        eventos.push({ sede: sd, texto: k + ': ' + (x.si ? x.si + ' asistencia(s) registrada(s)' : '') + (x.si && x.no ? ', ' : '') + (x.no ? x.no + ' quitada(s)' : '') +
-          (x.n.length <= 3 ? ' — ' + x.n.join(', ') : '') });
-      }));
-      sigbeNotificar_(usuario, claves.length === 1 ? 'Asistencia ' + sesiones[0].clave + ' Sesión ' + sesiones[0].n : 'Asistencia (' + claves.length + ' sesiones)', eventos);
+      const eventos = [], pls = [];
+      const nombres = l => l.slice(0, 30).join(', ') + (l.length > 30 ? ' y ' + (l.length - 30) + ' más' : '');
+      Object.keys(porPlanta).forEach(k => {
+        const x = porPlanta[k];
+        if (pls.indexOf(x.pl) === -1) pls.push(x.pl);
+        eventos.push({ sede: x.sede, pl: x.pl,
+          texto: 'Asistencia ' + x.s.clave + ' · Sesión ' + x.s.n + (x.s.titulo ? ' «' + x.s.titulo + '»' : '') + (x.f ? ' del ' + x.f : '') + ': ' +
+            [x.si.length ? (x.si.length === 1 ? '1 asistió' : x.si.length + ' asistieron') : '', x.no.length ? (x.no.length === 1 ? '1 quitada' : x.no.length + ' quitadas') : ''].filter(Boolean).join(', '),
+          det: [x.si.length ? 'Asistieron: ' + nombres(x.si) : '', x.no.length ? 'Se les quitó: ' + nombres(x.no) : ''].filter(Boolean) });
+      });
+      sigbeNotificar_(usuario, 'Asistencia ' + (claves.length === 1 ? sesiones[0].clave + ' Sesión ' + sesiones[0].n : claves.length + ' sesiones') + (pls.length === 1 ? ' · ' + pls[0] : ''), eventos);
     }
     return {
       exito: true, guardados: guardados, conflictos: conflictos, aplicados: aplicados,
@@ -1467,8 +1474,8 @@ function guardarCronograma(token, lista) {
           if (opciones && opciones.indexOf(nuevo) === -1) { rechazos.push('Estado: "' + nuevo + '" no está en las opciones de la hoja (' + opciones.join(', ') + ')'); return; }
         }
         escrituras.push({ c: c, valor: def.fecha && nuevoTexto && nuevoTexto !== '-' ? sigbeFecha_(nuevo) : nuevo, fecha: def.fecha && nuevoTexto && nuevoTexto !== '-' });
-        if (campo === 'fecha' || campo === 'ambipar' || campo === 'estado') avisos.push({ sede: sigbeSede_(b.nombre),
-          texto: (f.clave ? f.clave + ' · ' : '') + f.nombre + ' · ' + b.nombre + ' ' + b.sesion + ': ' + (campo === 'fecha' ? 'Fecha Holcim' : def.etiqueta) + ' ' +
+        if (campo === 'fecha' || campo === 'ambipar' || campo === 'estado') avisos.push({ sede: sigbeSede_(b.nombre), pl: b.nombre,
+          texto: (f.clave ? f.clave + ' · ' : '') + f.nombre + ' · ' + b.sesion + ': ' + (campo === 'fecha' ? 'Fecha Holcim' : def.etiqueta) + ' ' +
             (actual === '-' ? 'No aplica' : actual || '(vacío)') + ' → ' + (nuevoTexto === '-' ? 'No aplica' : nuevoTexto || '(vacío)') });
         // Mismos textos que usa la revisión de cambios del Excel, para que no los anote como hechos en el Excel
         if (campo === 'fecha') {
@@ -1718,7 +1725,7 @@ function agregarSesion(token, d) {
     const bit = [['Nueva sesión', shC.getName(), f.fila, '', '', f.clave + ' · ' + donde + (columnas ? ' (con columnas nuevas en la lista)' : ''), '', 'Creada']];
     if (d.fecha) bit.push(['Cronograma', shC.getName(), f.fila, '', '', 'Fecha · ' + donde, '(sin fecha)', d.fecha.split('-').reverse().join('/')]);
     sigbeTrasGuardar_(F, usuario, bit, true);
-    sigbeNotificar_(usuario, 'Nueva sesión ' + f.clave + ' en ' + d.pl, [{ sede: sigbeSede_(d.pl),
+    sigbeNotificar_(usuario, 'Nueva sesión ' + f.clave + ' en ' + d.pl, [{ sede: sigbeSede_(d.pl), pl: d.pl,
       texto: 'Nueva ' + ses + ' de ' + f.clave + ' · ' + f.nombre + ' en ' + d.pl + (d.fecha ? ': Fecha Holcim ' + d.fecha.split('-').reverse().join('/') : ': sin fecha todavía') + (d.estado ? ' · ' + d.estado : '') }]);
     return { exito: true, sesion: n, columnas: columnas, avisos: avisos,
       mensaje: 'Se creó la ' + ses + ' de ' + f.clave + ' en ' + d.pl + '.' + (columnas ? ' La lista de asistencia ya tiene sus columnas.' : '') + (avisos.length ? ' ' + avisos.join(' ') : '') };
@@ -1855,6 +1862,114 @@ function sigbeCorreoDisponible_() {
   try { return MailApp.getRemainingDailyQuota() > 0; } catch (e) { return false; }
 }
 
+// ═════════════════════ CORREOS DE GRUPO (4.26) ═════════════════════
+// Cada aviso sale en UN SOLO correo para todos los que deben enterarse, juntos y a la vista: en «Para» Holcim y Ambipar
+// de la sede y los gestores (usuarios sin sedes = todas); en «CC» los de «Siempre con copia a». Cada fila dice sede,
+// planta, módulo, sesión y fecha. Solo los correos de clave (acceso, cambio de clave) siguen siendo uno por persona.
+
+function sigbePerfilesConCorreo_() {
+  const principal = prop_('SIGBE_USUARIO');
+  return [sigbePerfil_(principal)].concat(Object.keys(sigbeUsuarios_()).filter(u => u !== principal).map(sigbePerfil_)).filter(d => d && d.correo);
+}
+
+/** «Ana Pérez (Holcim)» */
+function sigbeQuien_(d) {
+  return (d.nombre || d.usuario) + ' (' + (d.rol === 'proveedor' ? d.org || 'Ambipar' : d.rol === 'gestor' ? 'Gestor' : 'Holcim') + ')';
+}
+
+/** Para y CC sin direcciones repetidas (si no hay nadie en «Para», los de copia pasan a «Para»). */
+function sigbeGrupoLista_(para, cc) {
+  const vistos = {};
+  const nuevo = d => { const c = String((d && d.correo) || '').trim().toLowerCase(); if (!/@/.test(c) || vistos[c]) return false; vistos[c] = true; return true; };
+  let p = (para || []).filter(nuevo), c = (cc || []).filter(nuevo);
+  if (!p.length) { p = c; c = []; }
+  return { para: p, cc: c, to: p.map(d => d.correo).join(','), ccTxt: c.map(d => d.correo).join(','), n: p.length + c.length, nombres: p.concat(c).map(sigbeQuien_).join(', ') };
+}
+
+/** Los de «Siempre con copia a» (perfiles con correo). */
+function sigbeCopia_(todos) {
+  todos = todos || sigbePerfilesConCorreo_();
+  return sigbeJson_(prop_('SIGBE_ALERTAS_COPIA'), []).map(u => todos.find(d => d.usuario === u)).filter(Boolean);
+}
+
+/**
+ * A quiénes va un correo de grupo. sedes: las del aviso (vacío o con '' = todas). op: { excluir: [usuarios], mas: [perfiles] }.
+ * En «Para»: los usuarios con correo y avisos activos de esas sedes (más op.mas); en «CC»: los de copia.
+ */
+function sigbeGrupoCorreo_(sedes, op) {
+  op = op || {};
+  sedes = (sedes || []).map(String);
+  const todas = !sedes.length || sedes.indexOf('') !== -1, todos = sigbePerfilesConCorreo_(), fuera = (op.excluir || []).map(String);
+  const deSede = d => todas || !d.sedes.length || d.sedes.some(x => sedes.indexOf(x) !== -1);
+  const g = sigbeGrupoLista_(todos.filter(d => d.avisos && deSede(d) && fuera.indexOf(d.usuario) === -1).concat(op.mas || []), sigbeCopia_(todos));
+  g.todos = todos;
+  return g;
+}
+
+/** Quién responde por una sede: «Holcim: Ana · Ambipar: Coordinación» (o «nadie con correo»). */
+function sigbeResponsables_(todos, sede) {
+  const de = rol => todos.filter(d => d.avisos && (rol === 'proveedor' ? d.rol === 'proveedor' : d.rol !== 'proveedor') && d.sedes.indexOf(sede) !== -1).map(d => d.nombre || d.usuario);
+  const todasSedes = rol => todos.filter(d => d.avisos && d.rol === rol && !d.sedes.length).map(d => d.nombre || d.usuario);
+  const h = de('holcim'), a = de('proveedor').concat(todasSedes('proveedor'));
+  return { h: h, a: a, texto: 'Holcim: ' + (h.length ? h.join(', ') : 'nadie con correo en esta sede') + ' · Ambipar: ' + (a.length ? a.join(', ') : 'nadie con correo') };
+}
+
+function sigbeEscHtml_(t) { return String(t == null ? '' : t).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;'); }
+
+/**
+ * Un correo claro: franja con el título, una frase, tablas cortas y un botón. Devuelve { html, texto }.
+ * o: { titulo, intro, bloques: [{ titulo, nota, cab: [...], filas: [[celda]], lista: [...] }], url, boton, grupo, pie }
+ * Una celda puede ser texto o { html, txt }.
+ */
+function sigbeCorreoHtml_(o) {
+  const e = sigbeEscHtml_;
+  const td = 'padding:8px 10px;border-bottom:1px solid #e5e9f0;font-size:14px;line-height:1.4;vertical-align:top;text-align:left';
+  const celda = v => (v && typeof v === 'object' ? v.html : e(v));
+  const bloques = (o.bloques || []).map(b => {
+    let h = b.titulo ? '<h2 style="font-size:16px;margin:24px 0 4px;color:#0b2e59">' + e(b.titulo) + '</h2>' : '';
+    if (b.nota) h += '<p style="margin:0 0 8px;color:#4b5563;font-size:14px;line-height:1.45">' + e(b.nota) + '</p>';
+    if (b.filas && b.filas.length) h += '<table cellspacing="0" cellpadding="0" style="border-collapse:collapse;width:100%;margin:4px 0">' +
+      (b.cab ? '<tr>' + b.cab.map(c => '<th style="' + td + ';background:#f1f5f9;color:#334155;font-size:12px;font-weight:700">' + e(c) + '</th>').join('') + '</tr>' : '') +
+      b.filas.map(f => '<tr>' + f.map((v, k) => '<td style="' + td + (k === 0 ? ';white-space:nowrap;font-weight:600' : (b.nowrap || []).indexOf(k) !== -1 ? ';white-space:nowrap' : '') + '">' + celda(v) + '</td>').join('') + '</tr>').join('') + '</table>';
+    if (b.lista && b.lista.length) h += '<ul style="margin:4px 0 0 18px;padding:0;font-size:14px;line-height:1.5">' + b.lista.map(l => '<li>' + e(l) + '</li>').join('') + '</ul>';
+    return h;
+  }).join('');
+  const html = '<div style="font-family:Segoe UI,Roboto,Helvetica,Arial,sans-serif;color:#1f2937;max-width:820px;margin:0 auto">' +
+    '<div style="background:#0b3d91;color:#ffffff;padding:16px 20px;border-radius:10px 10px 0 0">' +
+    '<div style="font-size:12px;letter-spacing:.08em;text-transform:uppercase">SIGBE · Brigada de emergencias</div>' +
+    '<div style="font-size:20px;font-weight:700;margin-top:4px;line-height:1.3">' + e(o.titulo) + '</div></div>' +
+    '<div style="border:1px solid #dbe2ea;border-top:0;border-radius:0 0 10px 10px;padding:18px 20px">' +
+    (o.intro ? '<p style="margin:0 0 4px;font-size:15px;line-height:1.5">' + e(o.intro) + '</p>' : '') + bloques +
+    (o.url ? '<p style="margin:24px 0 4px"><a href="' + e(o.url) + '" style="display:inline-block;background:#0b5ed7;color:#ffffff;text-decoration:none;font-weight:600;padding:10px 18px;border-radius:6px">' + e(o.boton || 'Abrir SIGBE') + '</a></p>' : '') +
+    '<p style="margin:22px 0 0;padding-top:12px;border-top:1px solid #e5e9f0;color:#5b6472;font-size:12px;line-height:1.5">' +
+    (o.grupo ? 'Les llegó a todos juntos: ' + e(o.grupo) + '. ' : '') + e(o.pie || '') + '</p></div></div>';
+  const plano = v => (v && typeof v === 'object' ? v.txt : v);
+  const lineas = [o.titulo, '', o.intro || ''];
+  (o.bloques || []).forEach(b => {
+    lineas.push('', String(b.titulo || '').toUpperCase());
+    if (b.nota) lineas.push(b.nota);
+    (b.filas || []).forEach(f => lineas.push('- ' + f.map(plano).filter(v => v !== '' && v !== null && v !== undefined).join(' · ')));
+    (b.lista || []).forEach(l => lineas.push('- ' + l));
+  });
+  if (o.url) lineas.push('', (o.boton || 'Abrir SIGBE') + ': ' + o.url);
+  if (o.grupo) lineas.push('', 'Les llegó a todos juntos: ' + o.grupo + '.');
+  return { html: html, texto: lineas.join('\n') };
+}
+
+/** Envía un correo de grupo. Devuelve cuántas direcciones; lanza error si no hay cupo. */
+function sigbeEnviarGrupo_(g, asunto, cuerpo, adjuntos) {
+  if (!g.n) return 0;
+  let cupo = 0; try { cupo = MailApp.getRemainingDailyQuota(); } catch (e) { cupo = 0; }
+  if (cupo < g.n) throw new Error('hoy quedan ' + cupo + ' envíos de correo en la cuenta de la app y este correo necesita ' + g.n);
+  const m = { to: g.to, name: 'SIGBE', subject: asunto, body: cuerpo.texto, htmlBody: cuerpo.html };
+  if (g.ccTxt) m.cc = g.ccTxt;
+  if (adjuntos && adjuntos.length) m.attachments = adjuntos;
+  MailApp.sendEmail(m);
+  return g.n;
+}
+
+function sigbeUrlApp_() { try { return ScriptApp.getService().getUrl() || ''; } catch (e) { return ''; } }
+
 /** eventos: [{ sede: 'Teleport' (o '' = todas las sedes), texto }] */
 function sigbeNotificar_(autor, asunto, eventos) {
   if (!eventos || !eventos.length) return 0;
@@ -1862,7 +1977,7 @@ function sigbeNotificar_(autor, asunto, eventos) {
   try {
     const props = propsFrescas_(); // la cola la pueden cambiar otras ejecuciones
     const cola = sigbeJson_(props.getProperty('SIGBE_AVISOS_COLA'), []);
-    cola.push({ a: autor, s: asunto, t: Date.now(), e: eventos.slice(0, 60) });
+    cola.push({ a: autor, s: asunto, t: Date.now(), e: eventos.slice(0, 60).map(ev => Object.assign({}, ev, { det: (ev.det || []).map(t => String(t).slice(0, 700)) })) });
     const txt = JSON.stringify(cola);
     if (txt.length > 8000) { props.deleteProperty('SIGBE_AVISOS_COLA'); return sigbeEnviarAvisos_(cola); } // muy grande para guardarla: sale ya
     props.setProperty('SIGBE_AVISOS_COLA', txt);
@@ -1900,44 +2015,42 @@ function sigbeEnviarCola_() {
   return cola.length ? sigbeEnviarAvisos_(cola) : 0;
 }
 
-/** Un correo por persona con todos los cambios de la cola que le tocan (por sus sedes), sin los que hizo ella misma. */
+/** Los cambios de la cola en UN correo para todos los de esas sedes (y los de copia), con sede, planta y detalle. */
 function sigbeEnviarAvisos_(cola) {
-  let enviados = 0;
   const autores = [];
   cola.forEach(x => { if (autores.indexOf(x.a) === -1) autores.push(x.a); });
+  let g = null;
   try {
-    const destinos = [sigbePerfil_(prop_('SIGBE_USUARIO'))].concat(Object.keys(sigbeUsuarios_()).map(sigbePerfil_)).filter(d => d && d.correo && d.avisos);
-    if (!destinos.length) return 0;
-    let url = '';
-    try { url = ScriptApp.getService().getUrl() || ''; } catch (e) { /* sin URL */ }
+    const eventos = [];
+    cola.forEach(x => (x.e || []).forEach(ev => eventos.push({ x: x, ev: ev })));
+    if (!eventos.length) return 0;
+    const sedes = [];
+    eventos.forEach(o => { const sd = o.ev.sede || ''; if (sedes.indexOf(sd) === -1) sedes.push(sd); });
+    g = sigbeGrupoCorreo_(sedes);
+    if (!g.n) return 0;
     const zona = Session.getScriptTimeZone(), hora = t => Utilities.formatDate(new Date(t), zona, 'dd/MM HH:mm');
-    const esc = t => String(t).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
-    destinos.forEach(d => {
-      const grupos = cola.filter(x => x.a !== d.usuario).map(x => ({ x: x, ev: x.e.filter(ev => !ev.sede || !d.sedes.length || d.sedes.indexOf(ev.sede) !== -1) }))
-        .filter(g => g.ev.length);
-      if (!grupos.length) return;
-      if (MailApp.getRemainingDailyQuota() < 1) throw new Error('se acabó el cupo diario de correos de Google');
-      const total = grupos.reduce((n, g) => n + g.ev.length, 0);
-      const asunto = grupos.length === 1 ? grupos[0].x.s : 'Resumen de ' + total + ' cambio(s)';
-      const bloques = grupos.map(g => ({
-        tit: sigbeEtiquetaUsuario_(g.x.a) + ' · ' + hora(g.x.t) + ' · ' + g.x.s,
-        lineas: g.ev.slice(0, 40).map(ev => (ev.sede ? ev.sede + ' · ' : '') + ev.texto).concat(g.ev.length > 40 ? ['… y ' + (g.ev.length - 40) + ' cambio(s) más.'] : []),
-      }));
-      MailApp.sendEmail({
-        to: d.correo, name: 'SIGBE', subject: 'SIGBE · ' + asunto,
-        body: bloques.map(b => b.tit + '\n- ' + b.lineas.join('\n- ')).join('\n\n') + (url ? '\n\nAbrir SIGBE: ' + url : '') + '\n\nRecibes este aviso por tus sedes en SIGBE.',
-        htmlBody: bloques.map(b => '<p style="margin-bottom:4px"><b>' + esc(b.tit) + '</b></p><ul style="margin-top:0">' + b.lineas.map(l => '<li>' + esc(l) + '</li>').join('') + '</ul>').join('') +
-          (url ? '<p><a href="' + esc(url) + '">Abrir SIGBE</a></p>' : '') + '<p style="color:#777;font-size:12px">Recibes este aviso por tus sedes en SIGBE. El gestor puede cambiarlas o quitar los avisos en Configuración → Usuarios.</p>',
-      });
-      enviados++;
-    });
+    const conSede = sedes.filter(Boolean).sort((a, b) => a.localeCompare(b, 'es'));
+    const bloques = conSede.concat(sedes.indexOf('') !== -1 ? [''] : []).map(sd => ({
+      titulo: sd ? 'Sede ' + sd : 'Todas las sedes',
+      cab: ['Cuándo', 'Planta', 'Qué pasó', 'Quién'], nowrap: [1],
+      filas: eventos.filter(o => (o.ev.sede || '') === sd).slice(0, 80).map(o => [hora(o.x.t), o.ev.pl || (sd ? '—' : 'Todas'),
+        { html: '<b>' + sigbeEscHtml_(o.ev.texto) + '</b>' + (o.ev.det && o.ev.det.length ? '<div style="color:#4b5563;font-size:13px;margin-top:3px">' + o.ev.det.map(sigbeEscHtml_).join('<br>') + '</div>' : ''),
+          txt: o.ev.texto + (o.ev.det && o.ev.det.length ? ' (' + o.ev.det.join('; ') + ')' : '') },
+        (p => (p ? sigbeQuien_(p) : o.x.a))(sigbePerfil_(o.x.a))]),
+    }));
+    const asuntos = [];
+    cola.forEach(x => { if (asuntos.indexOf(x.s) === -1) asuntos.push(x.s); });
+    const titulo = (asuntos.length === 1 ? asuntos[0] : eventos.length + ' cambios en SIGBE') + (conSede.length && conSede.length <= 3 && !(asuntos.length === 1 && conSede.length === 1 && asuntos[0].indexOf(conSede[0]) !== -1) ? ' · ' + conSede.join(', ') : '');
+    const cuerpo = sigbeCorreoHtml_({ titulo: titulo, intro: eventos.length === 1 ? 'Esto cambió en SIGBE:' : 'Estos son los cambios de los últimos minutos en SIGBE:', bloques: bloques, url: sigbeUrlApp_(),
+      grupo: g.nombres, pie: 'Llega a los usuarios con correo y avisos activos de la sede (Holcim, Ambipar y gestores) y a los de «Siempre con copia a».' });
+    sigbeEnviarGrupo_(g, 'SIGBE · ' + titulo, cuerpo);
   } catch (e) {
     console.log('Avisos por correo: ' + e.message);
     sigbeBitacora_(autores[0] || 'SIGBE', [['Aviso por correo', '', '', '', '', cola.length + ' aviso(s)', '', 'No se pudo enviar: ' + e.message]]);
-    return enviados;
+    return 0;
   }
-  if (enviados) sigbeBitacora_(autores.length === 1 ? autores[0] : 'SIGBE', [['Aviso por correo', '', '', '', '', cola.map(x => x.s).filter((v, i, a) => a.indexOf(v) === i).slice(0, 5).join('; '), '', enviados + ' correo(s)']]);
-  return enviados;
+  sigbeBitacora_(autores.length === 1 ? autores[0] : 'SIGBE', [['Aviso por correo', '', '', '', '', cola.map(x => x.s).filter((v, i, a) => a.indexOf(v) === i).slice(0, 5).join('; '), '', '1 correo a ' + g.n + ' persona(s)']]);
+  return 1;
 }
 
 // ═════════════════════════════ ALERTAS DE PENDIENTES DEL CRONOGRAMA (solo los gestores) ═════════════════════════════
@@ -1945,9 +2058,9 @@ function sigbeEnviarAvisos_(cola) {
 //   · sin Fecha Holcim → a los usuarios de Holcim de esa sede;
 //   · sin Fecha Ambipar → solo a Ambipar;
 //   · las dos fechas distintas → a los dos.
-// Cada persona recibe un solo correo con lo suyo, siempre con copia a los usuarios que el gestor eligió
-// (SIGBE_ALERTAS_COPIA). Lo que no tiene a quién llegar (p. ej. una sede sin usuarios de Holcim con correo) les llega a
-// los de copia. Solo sale cuando el gestor pulsa el botón; queda en el historial.
+// Sale UN SOLO correo para todos: en «Para» los de Holcim y Ambipar a quienes les toca algo y en «CC» los que el gestor
+// eligió (SIGBE_ALERTAS_COPIA). Cada grupo del correo dice a quién le toca. Solo sale cuando el gestor pulsa el botón;
+// queda en el historial.
 
 const SIGBE_TIPOS_ALERTA = {
   holcim: ['Falta la Fecha Holcim', 'Pon la fecha de la sesión en el Cronograma de SIGBE (Fecha Holcim).'],
@@ -2041,8 +2154,8 @@ function guardarCopiaAlertas(token, usuarios) {
 }
 
 /**
- * Envía las alertas: un correo por persona con lo suyo, con copia a los elegidos. Solo los gestores.
- * excluir: usuarios a los que no; quitar: ids de los pendientes que no van en ningún correo (los que el gestor desmarcó).
+ * Envía las alertas en UN SOLO correo: en «Para» los de Holcim y Ambipar a quienes les toca algo (menos los que el gestor
+ * desmarcó) y en «CC» los de copia. Solo los gestores. quitar: ids de los pendientes que no van (los que desmarcó).
  */
 function enviarAlertasPendientes(token, mes, tipos, excluir, quitar) {
   try {
@@ -2050,61 +2163,47 @@ function enviarAlertasPendientes(token, mes, tipos, excluir, quitar) {
     if (!yo || !yo.admin) return { exito: false, mensaje: 'Solo un gestor envía las alertas de pendientes.' };
     mes = sigbeMesAlertas_(mes);
     const plan = sigbePlanAlertas_(yo.usuario, mes, sigbeTiposAlerta_(tipos), quitar);
-    const fuera = Array.isArray(excluir) ? excluir.map(String) : [];
-    plan.envios = plan.envios.filter(e => fuera.indexOf(e.d.usuario) === -1); // los que el gestor desmarcó
-    const copias = plan.copia.map(c => c.correo);
-    const correos = plan.envios.map(e => ({ to: [e.d.correo], cc: copias.filter(c => c.toLowerCase() !== e.d.correo.toLowerCase()), nombre: e.d.nombre, items: e.items }));
-    if (plan.huerfanos.length && copias.length) correos.push({ to: copias, cc: [], nombre: '', items: plan.huerfanos, huerfanos: true });
     if (!plan.items.length) return { exito: false, mensaje: 'No quedó ningún pendiente marcado para enviar.' };
-    if (!correos.length) return { exito: true, enviados: 0, mensaje: plan.items.length ? 'Hay pendientes, pero nadie con correo para avisarles (elige quién va con copia).' : 'No hay pendientes que avisar.' };
-    const usa = correos.reduce((n, c) => n + c.to.length + c.cc.length, 0), cupo = MailApp.getRemainingDailyQuota();
-    if (usa > cupo) return { exito: false, mensaje: 'Hoy quedan ' + cupo + ' envíos de correo en la cuenta de la app y harían falta ' + usa + '. Prueba mañana, o con menos tipos o una fecha más corta.' };
-    let url = '';
-    try { url = ScriptApp.getService().getUrl() || ''; } catch (e) { /* sin URL */ }
-    const nombresCopia = plan.copia.map(c => c.nombre).join(', ');
-    correos.forEach(c => {
-      const m = sigbeCorreoAlerta_(c, yo, url, nombresCopia, mes);
-      MailApp.sendEmail({ to: c.to.join(','), cc: c.cc.join(','), name: 'SIGBE', subject: m.asunto, body: m.texto, htmlBody: m.html });
-    });
+    const fuera = Array.isArray(excluir) ? excluir.map(String) : [];
+    const g = sigbeGrupoLista_(plan.envios.filter(e => fuera.indexOf(e.d.usuario) === -1).map(e => e.d), plan.copia);
+    if (!g.n) return { exito: true, enviados: 0, mensaje: 'Hay pendientes, pero nadie con correo para avisarles (elige quién va con copia).' };
+    const m = sigbeCorreoAlerta_(plan, yo, mes, g);
+    sigbeEnviarGrupo_(g, m.asunto, m);
     const n = sigbeContarAlertas_(plan.items);
     const fecha = Utilities.formatDate(new Date(), Session.getScriptTimeZone(), 'yyyy-MM-dd HH:mm');
     const resumen = n.holcim + ' sin Fecha Holcim · ' + n.ambipar + ' sin Fecha Ambipar · ' + n.discordancia + ' con fechas distintas (' + SIGBE_MESES[Number(mes.slice(5, 7)) - 1].toLowerCase() + ' de ' + mes.slice(0, 4) + ')';
-    props_().setProperty('SIGBE_ALERTAS_ULTIMO', fecha + ' · ' + correos.length + ' correo(s) · ' + resumen);
-    sigbeBitacora_(yo.usuario, [['Alertas de pendientes', SIGBE_HOJA_CRONOGRAMA, '', '', '', resumen, '', correos.length + ' correo(s)' + (copias.length ? ', con copia a ' + nombresCopia : '')]]);
-    return { exito: true, enviados: correos.length, mensaje: correos.length + ' correo(s) enviado(s): ' + resumen + '.', ultimo: prop_('SIGBE_ALERTAS_ULTIMO') };
+    props_().setProperty('SIGBE_ALERTAS_ULTIMO', fecha + ' · 1 correo a ' + g.n + ' persona(s) · ' + resumen);
+    sigbeBitacora_(yo.usuario, [['Alertas de pendientes', SIGBE_HOJA_CRONOGRAMA, '', '', '', resumen, '', '1 correo a ' + g.n + ' persona(s): ' + g.nombres]]);
+    return { exito: true, enviados: 1, mensaje: 'Se envió 1 correo a ' + g.n + ' persona(s), todas juntas: ' + resumen + '.', ultimo: prop_('SIGBE_ALERTAS_ULTIMO') };
   } catch (e) {
     return { exito: false, mensaje: e.message };
   }
 }
 
-/** Asunto, texto y HTML de un correo de alertas (c: { nombre, items, huerfanos }). */
-function sigbeCorreoAlerta_(c, yo, url, nombresCopia, mes) {
+/** Asunto, texto y HTML del correo de alertas: un grupo por tipo de pendiente, cada uno dice a quién le toca. */
+function sigbeCorreoAlerta_(plan, yo, mes, g) {
   const nombreMes = SIGBE_MESES[Number(mes.slice(5, 7)) - 1].toLowerCase() + ' de ' + mes.slice(0, 4);
-  const esc = t => String(t == null ? '' : t).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
-  const grupos = Object.keys(SIGBE_TIPOS_ALERTA).map(t => ({ t: t, l: c.items.filter(x => x.tipo === t) })).filter(g => g.l.length);
-  const asunto = 'SIGBE · Pendientes del cronograma de brigadas de ' + nombreMes + ' (' + c.items.length + ')';
-  const saludo = c.huerfanos ? 'Estos pendientes no tienen a quién avisarle en SIGBE (no hay usuario con correo de ese lado y esa sede). Les llegan a ustedes, que van con copia de todas las alertas:'
-    : 'Hola' + (c.nombre ? ', ' + c.nombre : '') + '. Estas sesiones del cronograma de capacitación de brigadistas de ' + nombreMes + ' necesitan tu atención:';
-  const fila = x => [x.sede, x.pl + ' · ' + x.ses, (x.cl ? x.cl + ' · ' : '') + x.ent, x.f || (x.mes ? 'Sin fecha (' + x.mes + ')' : 'Sin fecha'), x.amb || '—', x.e || '—'];
-  const cab = ['Sede', 'Planta y sesión', 'Tema', 'Fecha Holcim', 'Fecha Ambipar', 'Estado'];
-  const td = 'style="border:1px solid #dee2e6;padding:4px 6px;font-size:13px;vertical-align:top"';
-  const html = '<p>' + esc(saludo) + '</p>' + grupos.map(g => '<h3 style="margin:18px 0 4px;font-size:15px">' + esc(SIGBE_TIPOS_ALERTA[g.t][0]) + ' (' + g.l.length + ')</h3>' +
-      '<p style="margin:0 0 6px;color:#555">' + esc(SIGBE_TIPOS_ALERTA[g.t][1]) + '</p>' +
-      '<table style="border-collapse:collapse"><tr>' + cab.map(h => '<th ' + td + ' align="left">' + h + '</th>').join('') + '</tr>' +
-      g.l.slice(0, 150).map(x => '<tr>' + fila(x).map(v => '<td ' + td + '>' + esc(v) + '</td>').join('') + '</tr>').join('') + '</table>' +
-      (g.l.length > 150 ? '<p>… y ' + (g.l.length - 150) + ' más.</p>' : '')).join('') +
-    (url ? '<p style="margin-top:16px"><a href="' + esc(url) + '">Abrir SIGBE</a></p>' : '') +
-    '<p style="color:#777;font-size:12px">Lo envió ' + esc(yo.nombre || yo.usuario) + ' desde SIGBE' + (nombresCopia && !c.huerfanos ? ', con copia a ' + esc(nombresCopia) : '') + '. Te llega por tus sedes en SIGBE.</p>';
-  const texto = saludo + '\n\n' + grupos.map(g => SIGBE_TIPOS_ALERTA[g.t][0] + ' (' + g.l.length + '): ' + SIGBE_TIPOS_ALERTA[g.t][1] + '\n' +
-    g.l.slice(0, 150).map(x => '- ' + fila(x).join(' | ')).join('\n')).join('\n\n') + (url ? '\n\nAbrir SIGBE: ' + url : '');
-  return { asunto: asunto, html: html, texto: texto };
+  const toca = { holcim: 'Le toca a Holcim', ambipar: 'Le toca a Ambipar', discordancia: 'Les toca a Holcim y Ambipar' };
+  const bloques = Object.keys(SIGBE_TIPOS_ALERTA).map(t => ({ t: t, l: plan.items.filter(x => x.tipo === t) })).filter(b => b.l.length).map(b => {
+    const huerf = b.l.filter(x => x.h).length;
+    return {
+      titulo: SIGBE_TIPOS_ALERTA[b.t][0] + ' (' + b.l.length + ')',
+      nota: toca[b.t] + '. ' + SIGBE_TIPOS_ALERTA[b.t][1] + (huerf ? ' Ojo: ' + huerf + ' no tienen a nadie de ese lado con correo en su sede.' : ''),
+      cab: ['Sede', 'Planta y sesión', 'Tema', 'Fecha Holcim', 'Fecha Ambipar', 'Estado'], nowrap: [3, 4],
+      filas: b.l.slice(0, 150).map(x => [x.sede, x.pl + ' · ' + x.ses, (x.cl ? x.cl + ' · ' : '') + x.ent, x.f || (x.mes ? 'Sin fecha (' + x.mes + ')' : 'Sin fecha'), x.amb || '—', x.e || '—']),
+    };
+  });
+  const c = sigbeCorreoHtml_({ titulo: 'Pendientes del cronograma · ' + nombreMes, intro: 'Estas sesiones necesitan atención en el Cronograma de SIGBE. Cada grupo dice a quién le toca.',
+    bloques: bloques, url: sigbeUrlApp_(), boton: 'Abrir el Cronograma en SIGBE', grupo: g.nombres, pie: 'Lo envió ' + (yo.nombre || yo.usuario) + ' desde SIGBE.' });
+  c.asunto = 'SIGBE · Pendientes del cronograma de ' + nombreMes + ' (' + plan.items.length + ')';
+  return c;
 }
 
 // ═════════════════════ RECORDATORIO AUTOMÁTICO: REGISTRAR LA ASISTENCIA (los 3 días siguientes a cada sesión) ═════════════════════
 // Cada día a las 7 a. m. (activador diario, solo si un gestor lo encendió en Cronograma → Alertas de pendientes) se buscan
-// las sesiones que fueron hace 1, 2 o 3 días, aplican a la planta y no tienen ninguna asistencia registrada. A cada usuario
-// de Holcim de esa sede y de Ambipar (con correo y avisos activos) le llega un correo con lo suyo; a los de «Siempre con
-// copia a» les llega un solo resumen con todo y a quién se le avisó. Apenas alguien registra la asistencia, esa sesión sale.
+// las sesiones que fueron hace 1, 2 o 3 días, aplican a la planta y no tienen ninguna asistencia registrada. Sale UN SOLO
+// correo para todos (Holcim y Ambipar de esas sedes y los gestores en «Para», los de «Siempre con copia a» en «CC»), con
+// la sede, la planta y quién responde por cada sede. Apenas alguien registra la asistencia, esa sesión sale.
 const SIGBE_RECORD_DIAS = 3, SIGBE_RECORD_HORA = 7;
 
 function sigbeIsoMas_(iso, dias) { const d = new Date(iso + 'T12:00:00Z'); d.setUTCDate(d.getUTCDate() + dias); return d.toISOString().slice(0, 10); }
@@ -2129,22 +2228,6 @@ function sigbeSesionesSinRegistro_(m) {
   return out.sort((a, b) => (a.i < b.i ? -1 : a.i > b.i ? 1 : a.sede.localeCompare(b.sede) || a.pl.localeCompare(b.pl)));
 }
 
-/** A quién le llega qué: { envios: [{ d, items }], copia: [perfil], huerfanos: [item] }. */
-function sigbePlanRecordatorio_(items) {
-  const principal = prop_('SIGBE_USUARIO');
-  const todos = [sigbePerfil_(principal)].concat(Object.keys(sigbeUsuarios_()).filter(u => u !== principal).map(sigbePerfil_)).filter(d => d && d.correo);
-  const copia = sigbeJson_(prop_('SIGBE_ALERTAS_COPIA'), []).map(u => todos.find(d => d.usuario === u)).filter(Boolean);
-  const correosCopia = copia.map(d => String(d.correo).toLowerCase());
-  // Los de copia reciben el resumen (con todo), no además su propio correo
-  const reciben = todos.filter(d => d.avisos && correosCopia.indexOf(String(d.correo).toLowerCase()) === -1);
-  const deSede = (d, x) => !d.sedes.length || d.sedes.indexOf(x.sede) !== -1;
-  const envios = reciben.map(d => ({ d: d, items: items.filter(x => deSede(d, x)) })).filter(e => e.items.length);
-  const lado = (d, x) => deSede(d, x) && d.avisos;
-  // Sin nadie de Holcim o sin nadie de Ambipar en esa sede: se dice en el resumen
-  const huerfanos = items.filter(x => !todos.some(d => d.rol !== 'proveedor' && lado(d, x)) || !todos.some(d => d.rol === 'proveedor' && lado(d, x)));
-  envios.forEach(e => e.items.forEach(x => { (x.para = x.para || []).push(e.d.nombre || e.d.usuario); }));
-  return { envios: envios, copia: copia, huerfanos: huerfanos };
-}
 
 /** El activador diario: solo lo corre la tarea programada (o el dueño desde el editor), no la pantalla. */
 function sigbeRecordatoriosAsistencia(e) {
@@ -2163,49 +2246,46 @@ function sigbeRecordatorios_(aMano) {
     const items = sigbeSesionesSinRegistro_(m);
     const fecha = Utilities.formatDate(new Date(), Session.getScriptTimeZone(), 'yyyy-MM-dd HH:mm');
     if (!items.length) { props_().setProperty('SIGBE_RECORD_HOY', hoy); props_().setProperty('SIGBE_RECORD_ULTIMO', fecha + ' · nada pendiente, no se envió nada'); return { exito: true, enviados: 0, mensaje: 'No hay sesiones de los últimos 3 días sin asistencia: no se envió nada.' }; }
-    const plan = sigbePlanRecordatorio_(items);
-    const correos = plan.envios.map(e => ({ to: e.d.correo, nombre: e.d.nombre || e.d.usuario, items: e.items }));
-    if (plan.copia.length) correos.push({ to: plan.copia.map(d => d.correo).join(','), resumen: true, items: items, huerfanos: plan.huerfanos, avisados: plan.envios.map(x => x.d.nombre || x.d.usuario) });
-    const usa = plan.envios.length + plan.copia.length;
-    let cupo = 0; try { cupo = MailApp.getRemainingDailyQuota(); } catch (x) { cupo = 0; }
-    if (usa > cupo) {
-      props_().setProperty('SIGBE_RECORD_ULTIMO', fecha + ' · no se envió: hoy quedaban ' + cupo + ' envíos de correo y hacían falta ' + usa);
-      return { exito: false, mensaje: 'Hoy quedan ' + cupo + ' envíos de correo en la cuenta de la app y harían falta ' + usa + '.' };
+    const sedes = items.map(x => x.sede).filter((v, i, a) => a.indexOf(v) === i);
+    const g = sigbeGrupoCorreo_(sedes); // UN correo para todos los de esas sedes (y los de copia)
+    if (!g.n) {
+      props_().setProperty('SIGBE_RECORD_ULTIMO', fecha + ' · no se envió: nadie con correo y avisos activos en ' + sedes.join(', '));
+      return { exito: false, mensaje: 'No hay a quién enviarlo: nadie con correo y avisos activos en ' + sedes.join(', ') + ' ni personas «con copia».' };
     }
-    let url = ''; try { url = ScriptApp.getService().getUrl() || ''; } catch (x) { /* sin URL */ }
-    props_().setProperty('SIGBE_RECORD_HOY', hoy); // antes de enviar: si algo falla a mitad, no se repite lo ya enviado
-    correos.forEach(c => { const t = sigbeCorreoRecordatorio_(c, url); MailApp.sendEmail({ to: c.to, name: 'SIGBE', subject: t.asunto, body: t.texto, htmlBody: t.html }); });
+    let cupo = 0; try { cupo = MailApp.getRemainingDailyQuota(); } catch (x) { cupo = 0; }
+    if (g.n > cupo) {
+      props_().setProperty('SIGBE_RECORD_ULTIMO', fecha + ' · no se envió: hoy quedaban ' + cupo + ' envíos de correo y hacían falta ' + g.n);
+      return { exito: false, mensaje: 'Hoy quedan ' + cupo + ' envíos de correo en la cuenta de la app y harían falta ' + g.n + '.' };
+    }
+    props_().setProperty('SIGBE_RECORD_HOY', hoy); // antes de enviar: si algo falla, no se repite
+    const c = sigbeCorreoRecordatorio_(items, g);
+    sigbeEnviarGrupo_(g, c.asunto, c);
     const resumen = items.length + ' sesión(es) sin asistencia de los últimos ' + SIGBE_RECORD_DIAS + ' días';
-    props_().setProperty('SIGBE_RECORD_ULTIMO', fecha + ' · ' + correos.length + ' correo(s) · ' + resumen);
-    sigbeBitacora_(aMano ? aMano : 'SIGBE (automático)', [['Recordatorio de asistencia', SIGBE_HOJA_CRONOGRAMA, '', '', '', resumen, '', correos.length + ' correo(s)']]);
-    return { exito: true, enviados: correos.length, mensaje: correos.length + ' correo(s) enviado(s): ' + resumen + '.' };
+    props_().setProperty('SIGBE_RECORD_ULTIMO', fecha + ' · 1 correo a ' + g.n + ' persona(s) · ' + resumen);
+    sigbeBitacora_(aMano ? aMano : 'SIGBE (automático)', [['Recordatorio de asistencia', SIGBE_HOJA_CRONOGRAMA, '', '', '', resumen, '', '1 correo a ' + g.n + ' persona(s): ' + g.nombres]]);
+    return { exito: true, enviados: 1, mensaje: 'Se envió 1 correo a ' + g.n + ' persona(s), todas juntas: ' + resumen + '.' };
   } catch (x) {
     return { exito: false, mensaje: x.message };
   }
 }
 
-/** Asunto, texto y HTML del recordatorio (c: { nombre, items } o { resumen, items, huerfanos, avisados }). */
-function sigbeCorreoRecordatorio_(c, url) {
-  const esc = t => String(t == null ? '' : t).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
-  const n = c.items.length, ses = n === 1 ? 'sesión' : 'sesiones';
-  const asunto = c.resumen ? 'SIGBE · Resumen: ' + n + ' ' + ses + ' sin asistencia registrada' : 'SIGBE · Registra la asistencia: ' + n + ' ' + ses + ' sin registrar';
-  const intro = c.resumen
-    ? 'Resumen de hoy: estas sesiones de capacitación de la brigada ya se hicieron y todavía no tienen la asistencia registrada en SIGBE. Se les recordó a: ' + (c.avisados.length ? c.avisados.join(', ') : 'nadie (no hay usuarios con correo y avisos activos en esas sedes)') + '.'
-    : 'Hola, ' + c.nombre + '. Estas sesiones de capacitación de la brigada ya se hicieron y todavía no tienen la asistencia registrada en SIGBE. Por favor regístrala en «Tomar asistencia».';
+/** Asunto, texto y HTML del recordatorio: un grupo por sede, con la planta y quién responde por esa sede. */
+function sigbeCorreoRecordatorio_(items, g) {
+  const n = items.length, ses = n === 1 ? 'sesión' : 'sesiones';
   const cuando = x => x.dias === 1 ? 'ayer' : 'hace ' + x.dias + ' días';
-  const aviso = x => x.dias >= SIGBE_RECORD_DIAS ? 'último recordatorio' : 'recordatorio ' + x.dias + ' de ' + SIGBE_RECORD_DIAS;
-  const fila = x => [x.f + ' (' + cuando(x) + ')', x.sede, x.pl + ' · ' + x.ses, (x.cl ? x.cl + ' · ' : '') + x.ent, aviso(x)].concat(c.resumen ? [(x.para || []).join(', ') || '—'] : []);
-  const cab = ['Fecha', 'Sede', 'Planta y sesión', 'Tema', 'Aviso'].concat(c.resumen ? ['Le llegó a'] : []);
-  const td = 'style="border:1px solid #dee2e6;padding:4px 6px;font-size:13px;vertical-align:top"';
-  const huerf = c.resumen && c.huerfanos && c.huerfanos.length
-    ? '<p style="color:#8a4b00">Ojo: ' + c.huerfanos.length + ' de estas sesiones no tienen usuario de Holcim o de Ambipar con correo en su sede, así que ese lado no recibió el recordatorio.</p>' : '';
-  const html = '<p>' + esc(intro) + '</p>' + huerf + '<table style="border-collapse:collapse"><tr>' + cab.map(h => '<th ' + td + ' align="left">' + h + '</th>').join('') + '</tr>' +
-    c.items.slice(0, 150).map(x => '<tr>' + fila(x).map(v => '<td ' + td + '>' + esc(v) + '</td>').join('') + '</tr>').join('') + '</table>' +
-    (url ? '<p style="margin-top:16px"><a href="' + esc(url) + '">Abrir SIGBE y tomar la asistencia</a></p>' : '') +
-    '<p style="color:#777;font-size:12px">Recordatorio automático de SIGBE: llega cada día durante los ' + SIGBE_RECORD_DIAS + ' días siguientes a una sesión mientras no tenga asistencia registrada. ' +
-    (c.resumen ? 'Te llega este resumen porque estás en «Siempre con copia a».' : 'Te llega por tus sedes en SIGBE; si no quieres recibir avisos, pídele al gestor que los apague en tu usuario.') + '</p>';
-  const texto = intro + '\n\n' + c.items.slice(0, 150).map(x => '- ' + fila(x).join(' | ')).join('\n') + (url ? '\n\nAbrir SIGBE: ' + url : '');
-  return { asunto: asunto, html: html, texto: texto };
+  const aviso = x => x.dias >= SIGBE_RECORD_DIAS ? 'Último aviso' : 'Aviso ' + x.dias + ' de ' + SIGBE_RECORD_DIAS;
+  const sedes = items.map(x => x.sede).filter((v, i, a) => a.indexOf(v) === i).sort((a, b) => a.localeCompare(b, 'es'));
+  const bloques = sedes.map(sd => ({
+    titulo: 'Sede ' + sd, nota: 'Responden: ' + sigbeResponsables_(g.todos || [], sd).texto + '.',
+    cab: ['Fecha', 'Planta', 'Módulo y sesión', 'Tema', 'Aviso'], nowrap: [1, 2],
+    filas: items.filter(x => x.sede === sd).map(x => [x.f + ' (' + cuando(x) + ')', x.pl, (x.cl ? x.cl + ' · ' : '') + x.ses, x.ent, aviso(x)]),
+  }));
+  const c = sigbeCorreoHtml_({ titulo: 'Falta registrar la asistencia (' + n + ' ' + ses + ')',
+    intro: (n === 1 ? 'Esta sesión ya se hizo' : 'Estas sesiones ya se hicieron') + ' y todavía no tiene' + (n === 1 ? '' : 'n') + ' ninguna asistencia en SIGBE. Regístrenla en «Tomar asistencia».',
+    bloques: bloques, url: sigbeUrlApp_(), boton: 'Tomar asistencia en SIGBE', grupo: g.nombres,
+    pie: 'Aviso automático: sale cada día a las 7 a. m. durante los ' + SIGBE_RECORD_DIAS + ' días siguientes a la sesión, hasta que se registre la asistencia.' });
+  c.asunto = 'SIGBE · Falta registrar la asistencia: ' + n + ' ' + ses + ' (' + sedes.join(', ') + ')';
+  return c;
 }
 
 /** Encender o apagar el recordatorio automático (crea o quita el activador diario). Solo los gestores. */
