@@ -1,7 +1,7 @@
 // SIGBE · código de las pantallas. NO lleva etiquetas <script>: el servidor (doGet en SIGBE.gs) lo manda
 // codificado dentro de Index.html para que nada en el camino lo altere, y el navegador lo decodifica y lo ejecuta.
     // ══════════ ESTADO ══════════
-    const VERSION_HTML = '4.26.0'; // debe coincidir con SIGBE_VERSION en SIGBE.gs
+    const VERSION_HTML = '4.27.0'; // debe coincidir con SIGBE_VERSION en SIGBE.gs
     const E = { vista: 'inicio', token: leer('sessionStorage', 'sigbe_token'), usuario: null, sedes: sedesGuardadas(), listo: false, setup: null };
     // Varias sedes a la vez: E.sedes vacío = todas. E.sede es la sede única (o '' si hay 0 o varias), para tomar asistencia.
     Object.defineProperty(E, 'sede', { get: () => E.sedes.length === 1 ? E.sedes[0] : '' });
@@ -187,6 +187,7 @@
       $('brig-orden-cel').onchange = ev => { brig.orden = ev.target.value; brig.dir = 1; pintarBrigadistas(); };
       document.querySelectorAll('#brig-cab th.ordenable').forEach(th => { th.tabIndex = 0; th.onclick = th.onkeydown = ev => { if (ev.type === 'keydown' && ev.key !== 'Enter') return; const k = th.dataset.orden; brig.dir = brig.orden === k ? -brig.dir : 1; brig.orden = k; pintarBrigadistas(); }; });
       window.addEventListener('beforeunload', ev => { if (hayCambios()) { ev.preventDefault(); ev.returnValue = ''; } });
+      enlacePedido = leerEnlace(); // ¿se abrió desde el enlace de un correo? (p. ej. «Tomar asistencia» del recordatorio)
       await arrancar();
     }
 
@@ -250,9 +251,31 @@
         finArranque();
         ir(E.vista === 'setup' ? 'inicio' : E.vista);
         bienvenida();
+        abrirEnlace();
       } catch (e) {
         if (/SESION_REQUERIDA/.test(e && e.message || '')) { finArranque(); olvidarSesion(true); mostrarIngreso(); } else errorArranque(e && e.message ? e.message : e);
       } finally { leyendo(false); E.arrancando = false; }
+    }
+
+    // ══ Enlace directo desde un correo: …/exec?ir=asistencia&sede=Chía&ses=M3|1&pl=RMX - CHIA ══
+    // Abre Tomar asistencia en esa sede, planta y sesión. Si no hay sesión iniciada, primero pide entrar y después lo abre.
+    let enlacePedido = null;
+    function leerEnlace() {
+      return new Promise(ok => {
+        try { google.script.url.getLocation(l => ok((l && l.parameter) || {})); setTimeout(() => ok({}), 2000); } catch (e) { ok({}); }
+      });
+    }
+    async function abrirEnlace() {
+      if (!enlacePedido || !D) return;
+      const q = await enlacePedido; enlacePedido = null;
+      if (!q || q.ir !== 'asistencia') return;
+      const sede = String(q.sede || ''), key = String(q.ses || ''), pl = String(q.pl || '');
+      if (sede && D.sedes.indexOf(sede) === -1) return avisar('El enlace es de una sede que ya no está en los datos (' + esc(sede) + ').', 'warning', 8000);
+      if (sede) { E.sedes = [sede]; guardar('localStorage', 'sigbe_sede', JSON.stringify(E.sedes)); pintarSelectorSede(); }
+      asis.key = null; asis.paso = 'sesiones'; asis.filtro = ''; asis.plantas = pl && D.plantas[pl] ? [pl] : [];
+      ir('asistencia');
+      if (key && D.sesiones.some(x => x.key === key)) elegirSesion(key);
+      else if (key) avisar('Esa sesión ya no está en la lista: elige la sesión.', 'warning', 8000);
     }
 
     /** Tras un guardado que devuelve los datos ya actualizados (guardarYLeer): se usan esos; si no vinieron, se piden. */
@@ -471,6 +494,7 @@
         'al-copia-cancelar': () => { alertas.editarCopia = false; pintarAlertas(); },
         'al-copia-guardar': guardarCopiaAlertasApp,
         'record-ahora': enviarRecordatoriosApp,
+        'record-prueba': probarRecordatorioApp,
         'probar-mi-correo': probarMiCorreoApp,
         'evid-subir': () => { if (!E.usuario) return pedirSesion(); $('evid-in-' + d.tipo).value = ''; $('evid-in-' + d.tipo).click(); },
         'evid-ver': () => verEvidencia(d.id),
@@ -2801,15 +2825,17 @@
       const enPara = van.map(d => d.correo.toLowerCase()), cc = a.copia.filter(c => enPara.indexOf(c.correo.toLowerCase()) === -1);
       const usa = vivos.length ? van.length + cc.length : 0, correos = usa ? 1 : 0;
       const caja = $('al-cuerpo').closest('.modal-body'), arriba = caja ? caja.scrollTop : 0; // que no salte al marcar o desmarcar
-      const rc = a.recordatorio || { activo: false, pendientes: 0, ultimo: '', lista: [] };
+      const rc = a.recordatorio || { activo: false, pendientes: 0, ultimo: '', lista: [] }, dias = rc.dias || 5;
       const recordatorio = `<div class="tarjeta p-3 mb-3 al-record">
           <div class="form-check form-switch mb-1"><input class="form-check-input" type="checkbox" role="switch" id="al-record" ${rc.activo ? 'checked' : ''}>
             <label class="form-check-label fw-semibold" for="al-record">Recordatorio automático: registrar la asistencia</label></div>
-          <div class="small text-muted">Cada día a las 7 a. m., durante los 3 días siguientes a cada sesión sin ninguna asistencia: sale <b>un solo correo para todos</b> (Holcim y Ambipar de esas sedes, gestores y los de «Siempre con copia a»). Para apenas registran la asistencia.</div>
-          <div class="small mt-2">${rc.pendientes < 0 ? 'No se pudo revisar ahora.' : rc.pendientes ? `<b>Hoy irían ${rc.pendientes} ${rc.pendientes === 1 ? 'sesión' : 'sesiones'}</b>: ` + rc.lista.map(x => esc(x.f + ' ' + (x.cl || '') + ' · ' + x.pl)).join('; ') + (rc.pendientes > rc.lista.length ? '…' : '') : 'Hoy no hay sesiones de los últimos 3 días sin asistencia.'}</div>
+          <div class="small text-muted">Cada día a las 7 a. m., durante los <b>${dias} días</b> siguientes a cada sesión sin ninguna asistencia: sale <b>un solo correo para todos</b> (el coordinador de planta —Holcim de esa sede—, Ambipar, gestores y los de «Siempre con copia a»). Cada sesión trae su enlace <b>Tomar asistencia</b>, que abre SIGBE directo en su lista. Para apenas registran la asistencia.</div>
+          <div class="small mt-2">${rc.pendientes < 0 ? 'No se pudo revisar ahora.' : rc.pendientes ? `<b>Hoy irían ${rc.pendientes} ${rc.pendientes === 1 ? 'sesión' : 'sesiones'}</b>: ` + rc.lista.map(x => esc(x.f + ' ' + (x.cl || '') + ' · ' + x.pl)).join('; ') + (rc.pendientes > rc.lista.length ? '…' : '') : 'Hoy no hay sesiones de los últimos ' + dias + ' días sin asistencia.'}</div>
           ${rc.activo && rc.activador === false ? '<div class="small text-danger mt-1">Está encendido, pero falta el activador diario: apágalo y vuelve a encenderlo.</div>' : ''}
+          <div class="small mt-2">${a.yo && a.yo.correo ? `<i class="fa-solid fa-envelope me-1 text-muted" aria-hidden="true"></i>A ti te llega a <b>${esc(a.yo.correo)}</b>${a.yo.avisos || a.yo.copia ? '' : ' <span class="text-danger">(tienes los avisos apagados y no estás en copia: no te llega)</span>'}.` : '<span class="text-danger"><i class="fa-solid fa-envelope me-1" aria-hidden="true"></i>Tu usuario no tiene correo en SIGBE: no te llega nada.</span>'}</div>
           <div class="d-flex flex-wrap align-items-center gap-2 mt-2">${rc.pendientes > 0 ? '<button type="button" class="btn btn-sm btn-outline-primary" data-accion="record-ahora"><i class="fa-solid fa-paper-plane me-1" aria-hidden="true"></i>Enviar ahora</button>' : ''}
-            ${rc.ultimo ? '<span class="small text-muted">Última vez: ' + esc(rc.ultimo) + '</span>' : ''}</div>
+            <button type="button" class="btn btn-sm btn-outline-secondary" data-accion="record-prueba" title="Te llega solo a ti el mismo correo (con las sesiones de hoy, o con un ejemplo si no hay)"><i class="fa-solid fa-vial me-1" aria-hidden="true"></i>Probar solo a mí</button>
+            ${rc.ultimo ? '<span class="small text-muted">Última vez: ' + esc(rc.ultimo) + '</span>' : rc.activo ? '' : '<span class="small text-warning-emphasis">Está apagado: no sale nada hasta que lo enciendas.</span>'}</div>
         </div>`;
       $('al-cuerpo').innerHTML = recordatorio + `<div class="row g-2 mb-3">${kpis}</div>
         <h3 class="h6 fw-bold">Un solo correo para todos · Para (${van.length} de ${a.envios.length} persona${a.envios.length === 1 ? '' : 's'})${cc.length ? ' y CC (' + cc.length + ')' : ''}</h3>
@@ -2842,13 +2868,21 @@
     }
     async function enviarRecordatoriosApp() {
       const rc = (alertas.datos || {}).recordatorio || {};
-      if (!confirm('¿Enviar ahora el recordatorio de las ' + (rc.pendientes || 0) + ' sesión(es) sin asistencia de los últimos 3 días? Mañana a las 7 a. m. se envía otra vez si siguen sin registrar.')) return;
+      if (!confirm('¿Enviar ahora el recordatorio de las ' + (rc.pendientes || 0) + ' sesión(es) sin asistencia de los últimos ' + (rc.dias || 5) + ' días? Mañana a las 7 a. m. se envía otra vez si siguen sin registrar.')) return;
       ocupado(true);
       try {
         const r = await api('enviarRecordatoriosAhora', E.token);
         ocupado(false); if (revisarSesion(r)) return;
         avisar(esc(r.mensaje), r.exito ? 'success' : 'danger', 10000);
         await revisarAlertas();
+      } catch (e) { error(e); }
+    }
+    async function probarRecordatorioApp() {
+      ocupado(true);
+      try {
+        const r = await api('probarRecordatorio', E.token);
+        ocupado(false); if (revisarSesion(r)) return;
+        avisar(esc(r.mensaje), r.exito ? 'success' : 'danger', 20000);
       } catch (e) { error(e); }
     }
     async function guardarCopiaAlertasApp() {
@@ -3167,7 +3201,7 @@
           'Al editar puedes aplicar el mismo cambio a las otras plantas de esa fila.',
           '<b>Programar / Agregar sesión</b>: una sesión nueva en una planta.',
           '<b>Nuevo módulo</b>: un tema de capacitación que todavía no está.',
-          ['g', '<b>Recordatorio automático</b> (en Alertas de pendientes, solo los gestores): cada día a las 7 a. m., durante los 3 días siguientes a cada sesión sin asistencia registrada, sale un solo correo para todos (Holcim y Ambipar de esas sedes, gestores y «Siempre con copia a»), con la sede y la planta. Se enciende y apaga con el interruptor.'],
+          ['g', '<b>Recordatorio automático</b> (en Alertas de pendientes, solo los gestores): cada día a las 7 a. m., durante los 5 días siguientes a cada sesión sin asistencia registrada, sale un solo correo para todos (el coordinador de planta, Ambipar, gestores y «Siempre con copia a»), con la sede, la planta y el enlace de cada sesión para tomar la asistencia. Se enciende y apaga con el interruptor.'],
           ['g', '<b>Alertas de pendientes</b> (solo los gestores): revisa qué falta en cada sesión del mes en curso y lo avisa en <b>un solo correo para todos</b> (Holcim y Ambipar de esas sedes y los de copia). Cada pendiente dice a quién le toca: sin Fecha Holcim, a Holcim; sin Fecha Ambipar, a Ambipar; fechas distintas, a los dos.'],
         ],
         otro: [['a', 'La <b>Fecha Holcim</b> y marcar que una sesión no aplica los hace Holcim.']],

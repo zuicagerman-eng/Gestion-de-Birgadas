@@ -1,4 +1,4 @@
-# SIGBE — Sistema de Gestión de Brigadas (versión 4.26.0)
+# SIGBE — Sistema de Gestión de Brigadas (versión 4.27.0)
 
 Aplicación web de Google Apps Script para gestionar las brigadas de emergencia: asistencia a capacitaciones,
 avance por persona, brigadistas, cronograma, cobertura, revisión de datos e historial de cambios. Es el
@@ -275,9 +275,16 @@ En **Cronograma → Alertas de pendientes** (solo los gestores) hay un interrupt
 la asistencia»**. Encendido, crea un activador diario (`sigbeRecordatoriosAsistencia`, a las **7 a. m.**, entre las 7 y
 las 8) que:
 
-- Busca las sesiones que fueron **hace 1, 2 o 3 días**, le aplican a la planta y **no tienen ninguna asistencia
-  registrada** (cuentan también los de «otras plantas»; las canceladas y las de hoy no). Apenas alguien registra la
-  asistencia, la sesión sale; a los 3 días deja de avisarse (y sigue en «Necesita atención» del Inicio).
+- Busca las sesiones que fueron **hace 1 a 5 días** (4.27; antes 3), le aplican a la planta y **no tienen ninguna
+  asistencia registrada** (cuentan también los de «otras plantas»; las canceladas y las de hoy no). Apenas alguien
+  registra la asistencia, la sesión sale; a los 5 días deja de avisarse (y sigue en «Necesita atención» del Inicio).
+- **Cada sesión trae su enlace «Tomar asistencia»** (4.27): abre SIGBE directo en la lista de esa sesión, en su sede y
+  planta (`…/exec?ir=asistencia&sede=…&ses=M3|1&pl=…`). Si no hay sesión iniciada, primero pide entrar y después la
+  abre. Si la sesión ya no existe, abre la sede y lo avisa.
+- **Probar solo a mí** (4.27): manda el mismo correo únicamente al gestor que lo pulsa, con las sesiones pendientes de
+  hoy (y dice a quiénes les llegaría el envío real) o, si hoy no hay nada pendiente, con las sesiones más recientes de
+  ejemplo. No cuenta como el envío del día y queda en el historial. La ventana también dice **a qué correo le escribe
+  SIGBE** a quien la abre (o que no tiene correo).
 - Envía **un solo correo para todos** (4.26): en «Para» los usuarios con correo y avisos activos de esas sedes
   (Holcim, Ambipar y los gestores, que tienen todas) y en «CC» los de **«Siempre con copia a»**. Trae un grupo por
   sede con la **planta**, el módulo y la sesión, la fecha, si es el aviso 1, 2 o el último, y **quién responde** por

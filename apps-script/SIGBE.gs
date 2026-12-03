@@ -30,7 +30,7 @@
  */
 
 // Versión de la app. Debe ser la misma en SIGBE.gs e Index.html; la app avisa si no coinciden.
-const SIGBE_VERSION = '4.26.0';
+const SIGBE_VERSION = '4.27.0';
 const SIGBE_MINUTOS_AVISOS = 5; // los avisos por correo se juntan y salen como resumen a los 5 minutos
 
 const SIGBE_HOJA_HOLCIM = '2026 Brigadistas HOLCIM';
@@ -2141,6 +2141,7 @@ function getAlertasPendientes(token, mes, tipos) {
     envios: plan.envios.map(e => Object.assign(persona(e.d), { lado: e.lado, n: sigbeContarAlertas_(e.items) })),
     copia: plan.copia.map(persona), candidatos: plan.todos.filter(d => d.rol !== 'proveedor').map(persona),
     cupo: cupo, ultimo: prop_('SIGBE_ALERTAS_ULTIMO') || '', recordatorio: sigbeEstadoRecordatorio_(),
+    yo: { correo: yo.correo || '', avisos: !!yo.avisos, copia: plan.copia.some(c => c.usuario === yo.usuario) },
   };
 }
 
@@ -2199,16 +2200,17 @@ function sigbeCorreoAlerta_(plan, yo, mes, g) {
   return c;
 }
 
-// ═════════════════════ RECORDATORIO AUTOMÁTICO: REGISTRAR LA ASISTENCIA (los 3 días siguientes a cada sesión) ═════════════════════
+// ═════════════════════ RECORDATORIO AUTOMÁTICO: REGISTRAR LA ASISTENCIA (los 5 días siguientes a cada sesión) ═════════════════════
 // Cada día a las 7 a. m. (activador diario, solo si un gestor lo encendió en Cronograma → Alertas de pendientes) se buscan
-// las sesiones que fueron hace 1, 2 o 3 días, aplican a la planta y no tienen ninguna asistencia registrada. Sale UN SOLO
-// correo para todos (Holcim y Ambipar de esas sedes y los gestores en «Para», los de «Siempre con copia a» en «CC»), con
-// la sede, la planta y quién responde por cada sede. Apenas alguien registra la asistencia, esa sesión sale.
-const SIGBE_RECORD_DIAS = 3, SIGBE_RECORD_HORA = 7;
+// las sesiones que fueron hace 1 a 5 días, aplican a la planta y no tienen ninguna asistencia registrada. Sale UN SOLO
+// correo para todos (el coordinador de planta —Holcim de esa sede—, Ambipar y los gestores en «Para», los de «Siempre con
+// copia a» en «CC»), con la sede, la planta, quién responde y, en cada sesión, su enlace directo para tomar la asistencia
+// (abre SIGBE en esa lista: ?ir=asistencia&sede=…&ses=…&pl=…). Apenas alguien registra la asistencia, esa sesión sale.
+const SIGBE_RECORD_DIAS = 5, SIGBE_RECORD_HORA = 7;
 
 function sigbeIsoMas_(iso, dias) { const d = new Date(iso + 'T12:00:00Z'); d.setUTCDate(d.getUTCDate() + dias); return d.toISOString().slice(0, 10); }
 
-/** Sesiones de hace 1 a 3 días que aplican y no tienen ninguna asistencia: [{ id, sede, pl, cl, ses, ent, f, i, dias }]. */
+/** Sesiones de hace 1 a 5 días (SIGBE_RECORD_DIAS) que aplican y no tienen ninguna asistencia: [{ id, key, sede, pl, cl, ses, ent, f, i, dias }]. */
 function sigbeSesionesSinRegistro_(m) {
   const hoy = m.hoy || sigbeHoy_(), desde = sigbeIsoMas_(hoy, -SIGBE_RECORD_DIAS), out = [];
   Object.keys(m.plantas || {}).forEach(pl => {
@@ -2221,7 +2223,7 @@ function sigbeSesionesSinRegistro_(m) {
       const x = (info.s || [])[i];
       if (!x || !x.a || !x.i || x.i >= hoy || x.i < desde || /cancel/i.test(x.e || '')) return;
       if (gente.some(p => String(p.m || '').charAt(i) === '1')) return; // ya tiene asistencia
-      out.push({ id: pl + '|' + s.key, sede: info.sede || sigbeSede_(pl), pl: pl, cl: s.clave, ses: 'Sesión ' + s.n, ent: s.titulo, f: x.f, i: x.i,
+      out.push({ id: pl + '|' + s.key, key: s.key, sede: info.sede || sigbeSede_(pl), pl: pl, cl: s.clave, ses: 'Sesión ' + s.n, ent: s.titulo, f: x.f, i: x.i,
         dias: Math.round((Date.parse(hoy + 'T12:00:00Z') - Date.parse(x.i + 'T12:00:00Z')) / 86400000) });
     });
   });
@@ -2245,7 +2247,7 @@ function sigbeRecordatorios_(aMano) {
     const m = sigbeCacheLeer_(sigbeClaveModelo_()) || sigbeConstruirModelo_();
     const items = sigbeSesionesSinRegistro_(m);
     const fecha = Utilities.formatDate(new Date(), Session.getScriptTimeZone(), 'yyyy-MM-dd HH:mm');
-    if (!items.length) { props_().setProperty('SIGBE_RECORD_HOY', hoy); props_().setProperty('SIGBE_RECORD_ULTIMO', fecha + ' · nada pendiente, no se envió nada'); return { exito: true, enviados: 0, mensaje: 'No hay sesiones de los últimos 3 días sin asistencia: no se envió nada.' }; }
+    if (!items.length) { props_().setProperty('SIGBE_RECORD_HOY', hoy); props_().setProperty('SIGBE_RECORD_ULTIMO', fecha + ' · nada pendiente, no se envió nada'); return { exito: true, enviados: 0, mensaje: 'No hay sesiones de los últimos ' + SIGBE_RECORD_DIAS + ' días sin asistencia: no se envió nada.' }; }
     const sedes = items.map(x => x.sede).filter((v, i, a) => a.indexOf(v) === i);
     const g = sigbeGrupoCorreo_(sedes); // UN correo para todos los de esas sedes (y los de copia)
     if (!g.n) {
@@ -2270,22 +2272,78 @@ function sigbeRecordatorios_(aMano) {
 }
 
 /** Asunto, texto y HTML del recordatorio: un grupo por sede, con la planta y quién responde por esa sede. */
-function sigbeCorreoRecordatorio_(items, g) {
-  const n = items.length, ses = n === 1 ? 'sesión' : 'sesiones';
+/** Enlace que abre SIGBE directo en la lista de asistencia de esa sesión (en esa sede y planta). '' si no hay URL. */
+function sigbeEnlaceAsistencia_(url, sede, key, planta) {
+  if (!url || !key) return '';
+  return url + (url.indexOf('?') === -1 ? '?' : '&') + 'ir=asistencia&sede=' + encodeURIComponent(sede || '') + '&ses=' + encodeURIComponent(key) + (planta ? '&pl=' + encodeURIComponent(planta) : '');
+}
+
+function sigbeCorreoRecordatorio_(items, g, prueba) {
+  const n = items.length, ses = n === 1 ? 'sesión' : 'sesiones', url = sigbeUrlApp_();
   const cuando = x => x.dias === 1 ? 'ayer' : 'hace ' + x.dias + ' días';
-  const aviso = x => x.dias >= SIGBE_RECORD_DIAS ? 'Último aviso' : 'Aviso ' + x.dias + ' de ' + SIGBE_RECORD_DIAS;
+  const aviso = x => x.ejemplo ? 'Ejemplo' : x.dias >= SIGBE_RECORD_DIAS ? 'Último aviso' : 'Aviso ' + x.dias + ' de ' + SIGBE_RECORD_DIAS;
   const sedes = items.map(x => x.sede).filter((v, i, a) => a.indexOf(v) === i).sort((a, b) => a.localeCompare(b, 'es'));
   const bloques = sedes.map(sd => ({
     titulo: 'Sede ' + sd, nota: 'Responden: ' + sigbeResponsables_(g.todos || [], sd).texto + '.',
-    cab: ['Fecha', 'Planta', 'Módulo y sesión', 'Tema', 'Aviso'], nowrap: [1, 2],
-    filas: items.filter(x => x.sede === sd).map(x => [x.f + ' (' + cuando(x) + ')', x.pl, (x.cl ? x.cl + ' · ' : '') + x.ses, x.ent, aviso(x)]),
+    cab: ['Fecha', 'Planta', 'Módulo y sesión', 'Tema', 'Aviso'].concat(url ? ['Enlace'] : []), nowrap: [1, 2, 4, 5],
+    filas: items.filter(x => x.sede === sd).map(x => {
+      const f = [x.f + ' (' + cuando(x) + ')', x.pl, (x.cl ? x.cl + ' · ' : '') + x.ses, x.ent, aviso(x)];
+      const e = sigbeEnlaceAsistencia_(url, x.sede, x.key, x.pl);
+      if (e) f.push({ html: '<a href="' + sigbeEscHtml_(e) + '" style="display:inline-block;background:#0b5ed7;color:#ffffff;text-decoration:none;font-weight:600;padding:6px 12px;border-radius:6px;white-space:nowrap">Tomar asistencia</a>', txt: 'Tomar asistencia: ' + e });
+      return f;
+    }),
   }));
-  const c = sigbeCorreoHtml_({ titulo: 'Falta registrar la asistencia (' + n + ' ' + ses + ')',
-    intro: (n === 1 ? 'Esta sesión ya se hizo' : 'Estas sesiones ya se hicieron') + ' y todavía no tiene' + (n === 1 ? '' : 'n') + ' ninguna asistencia en SIGBE. Regístrenla en «Tomar asistencia».',
-    bloques: bloques, url: sigbeUrlApp_(), boton: 'Tomar asistencia en SIGBE', grupo: g.nombres,
+  const c = sigbeCorreoHtml_({ titulo: (prueba ? '[Prueba] ' : '') + 'Falta registrar la asistencia (' + n + ' ' + ses + ')',
+    intro: (prueba ? prueba.texto + ' ' : '') + (n === 1 ? 'Esta sesión ya se hizo' : 'Estas sesiones ya se hicieron') + ' y todavía no tiene' + (n === 1 ? '' : 'n') + ' ninguna asistencia en SIGBE. ' +
+      (url ? 'Cada una tiene su enlace «Tomar asistencia», que abre SIGBE directo en su lista.' : 'Regístrenla en «Tomar asistencia».'),
+    bloques: bloques, url: url, boton: 'Abrir SIGBE', grupo: prueba ? '' : g.nombres,
     pie: 'Aviso automático: sale cada día a las 7 a. m. durante los ' + SIGBE_RECORD_DIAS + ' días siguientes a la sesión, hasta que se registre la asistencia.' });
-  c.asunto = 'SIGBE · Falta registrar la asistencia: ' + n + ' ' + ses + ' (' + sedes.join(', ') + ')';
+  c.asunto = (prueba ? '[Prueba] ' : '') + 'SIGBE · Falta registrar la asistencia: ' + n + ' ' + ses + ' (' + sedes.join(', ') + ')';
   return c;
+}
+
+/** Para la prueba cuando hoy no hay nada pendiente: las 3 sesiones con fecha pasada más recientes (marcadas como ejemplo). */
+function sigbeEjemploRecordatorio_(m) {
+  const hoy = m.hoy || sigbeHoy_(), out = [];
+  Object.keys(m.plantas || {}).forEach(pl => {
+    const info = m.plantas[pl];
+    (m.sesiones || []).forEach((s, i) => {
+      const x = (info.s || [])[i];
+      if (!x || !x.a || !x.i || x.i >= hoy || /cancel/i.test(x.e || '')) return;
+      out.push({ id: pl + '|' + s.key, key: s.key, sede: info.sede || sigbeSede_(pl), pl: pl, cl: s.clave, ses: 'Sesión ' + s.n, ent: s.titulo, f: x.f, i: x.i,
+        dias: Math.round((Date.parse(hoy + 'T12:00:00Z') - Date.parse(x.i + 'T12:00:00Z')) / 86400000), ejemplo: true });
+    });
+  });
+  return out.sort((a, b) => (a.i < b.i ? 1 : a.i > b.i ? -1 : 0)).slice(0, 3);
+}
+
+/**
+ * «Probar solo a mí»: el mismo recordatorio (con las sesiones pendientes de hoy o, si no hay, con un ejemplo) solo al correo
+ * de quien lo pide, y dice a quiénes les llegaría el envío real. No cuenta como el envío del día. Solo los gestores.
+ */
+function probarRecordatorio(token) {
+  const yo = sigbePerfil_(sigbeExigirSesion_(token));
+  if (!yo || !yo.admin) return { exito: false, mensaje: 'Solo un gestor prueba el recordatorio.' };
+  if (!yo.correo) return { exito: false, mensaje: 'Tu usuario no tiene correo en SIGBE: por eso no te llega nada. Agrégalo en Configuración (Usuarios o «Mis correos de SIGBE»).' };
+  try {
+    const m = sigbeCacheLeer_(sigbeClaveModelo_()) || sigbeConstruirModelo_();
+    let items = sigbeSesionesSinRegistro_(m), ejemplo = false;
+    if (!items.length) { items = sigbeEjemploRecordatorio_(m); ejemplo = true; }
+    if (!items.length) return { exito: false, mensaje: 'No hay sesiones con fecha pasada en el cronograma para armar la prueba.' };
+    let cupo = 0; try { cupo = MailApp.getRemainingDailyQuota(); } catch (x) { cupo = 0; }
+    if (cupo < 1) return { exito: false, mensaje: 'Hoy ya no quedan envíos de correo en la cuenta de la app (' + cuentaScript_() + ').' };
+    const real = ejemplo ? null : sigbeGrupoCorreo_(items.map(x => x.sede).filter((v, i, a) => a.indexOf(v) === i));
+    const g = sigbeGrupoLista_([yo], []);
+    g.todos = sigbePerfilesConCorreo_();
+    const c = sigbeCorreoRecordatorio_(items, g, { texto: 'PRUEBA: solo te llegó a ti. ' + (ejemplo ? 'Hoy no hay sesiones de los últimos ' + SIGBE_RECORD_DIAS + ' días sin asistencia, así que van de ejemplo las más recientes (el envío real hoy no saldría).' : 'En el envío real les llegaría a: ' + (real.n ? real.nombres : 'nadie con correo y avisos activos') + '.') });
+    sigbeEnviarGrupo_(g, c.asunto, c);
+    sigbeBitacora_(yo.usuario, [['Recordatorio de asistencia', SIGBE_HOJA_CRONOGRAMA, '', '', '', 'Prueba: ' + items.length + ' sesión(es)' + (ejemplo ? ' de ejemplo' : ''), '', 'Solo a ' + yo.correo]]);
+    return { exito: true, ejemplo: ejemplo, mensaje: 'Prueba enviada solo a ' + yo.correo + ' (sale de la cuenta ' + cuentaScript_() + ') con ' + items.length + ' sesión(es)' +
+      (ejemplo ? ' de ejemplo: hoy no hay sesiones de los últimos ' + SIGBE_RECORD_DIAS + ' días sin asistencia, por eso el envío real no saldría hoy.' : ' pendientes. En el envío real les llegaría a: ' + (real.n ? real.nombres : 'nadie') + '.') +
+      ' Si en unos minutos no la ves, revisa Spam y la pestaña Promociones.' };
+  } catch (e) {
+    return { exito: false, mensaje: 'No salió la prueba: ' + e.message };
+  }
 }
 
 /** Encender o apagar el recordatorio automático (crea o quita el activador diario). Solo los gestores. */
@@ -2318,7 +2376,7 @@ function sigbeEstadoRecordatorio_() {
   try { items = sigbeSesionesSinRegistro_(sigbeCacheLeer_(sigbeClaveModelo_()) || sigbeConstruirModelo_()); pendientes = items.length; } catch (x) { pendientes = -1; }
   let activador = false;
   try { activador = ScriptApp.getProjectTriggers().some(t => t.getHandlerFunction() === 'sigbeRecordatoriosAsistencia'); } catch (x) { /* sin permiso */ }
-  return { activo: prop_('SIGBE_RECORDATORIOS') === '1', activador: activador, ultimo: prop_('SIGBE_RECORD_ULTIMO') || '', pendientes: pendientes,
+  return { activo: prop_('SIGBE_RECORDATORIOS') === '1', activador: activador, ultimo: prop_('SIGBE_RECORD_ULTIMO') || '', pendientes: pendientes, dias: SIGBE_RECORD_DIAS, hora: SIGBE_RECORD_HORA,
     lista: items.slice(0, 20).map(x => ({ f: x.f, sede: x.sede, pl: x.pl, ses: x.ses, cl: x.cl, dias: x.dias })) };
 }
 
