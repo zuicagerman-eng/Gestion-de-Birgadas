@@ -266,8 +266,10 @@ aplica y tienen fecha de ingreso, como en Tomar asistencia) y las que ya tienen 
   Personal): SIGBE busca la pestaña **«Personal»** (o «PERSONAS»), encuentra sola la columna de la cédula (Cédula,
   Documento, Identificación…) y la del código (Nº pers., SAP, No. de Empleado, Código de empleado…; no las de centro de
   costo ni cargo) en las primeras filas, y cruza por cédula (con o sin puntos). **Quien no está ahí sale con su
-  cédula.** Al guardar dice qué pestaña y columnas usó y cuántas personas tienen código; si no sirve, por qué. Se lee
-  una vez y queda 6 horas en la caché (también se relee con «Leer de nuevo las hojas»). El aviso al generar los PDF
+  cédula.** Al guardar dice qué pestaña y columnas usó y cuántas personas tienen código; si no sirve, por qué. **No es
+  una copia ni hay que traer nada:** el enlace se pega una sola vez y SIGBE lee el libro; guarda lo leído mientras el
+  libro no cambie (mira en Drive su última modificación), así que cuando el maestro se actualiza (el corte mensual) la
+  siguiente lista ya sale con los datos nuevos. También se puede poner como propiedad del script. El aviso al generar los PDF
   dice cuántas personas salieron con código. Propiedad: `SIGBE_LIBRO_CODIGOS`; el libro tiene que estar compartido con
   la cuenta que ejecuta la app.
 

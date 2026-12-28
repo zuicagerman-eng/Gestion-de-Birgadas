@@ -497,8 +497,9 @@ function pdfListaAsistencia(token, d) {
 // ═════════════ CÓDIGO DE EMPLEADO PARA LAS LISTAS DE HOLCIM (4.28) ═════════════
 // La plantilla de Holcim pide el código de empleado (el número de SAP), no la cédula. SIGBE lo busca por cédula en la
 // pestaña «Personal» (o «PERSONAS») del libro que el gestor pega en Configuración → Archivos (el de GSTOR, o el maestro
-// de Personal, como hacen Capacitaciones y Ambiental). Quien no está ahí sale con su cédula. Se lee una vez y queda
-// 6 horas en la caché (también se vuelve a leer con «Leer de nuevo las hojas» y al guardar la configuración).
+// de Personal, como hacen Capacitaciones y Ambiental). Quien no está ahí sale con su cédula. No es una copia: SIGBE lee el
+// libro y guarda lo leído en la caché mientras el libro no cambie (mira en Drive su última modificación); cuando el
+// maestro se actualiza (p. ej. el corte mensual), la siguiente lista ya sale con los datos nuevos, sin hacer nada.
 const SIGBE_HOJAS_CODIGOS = ['PERSONAL', 'PERSONAS'];
 
 function sigbeIdLibroCodigos_() { const v = String(prop_('SIGBE_LIBRO_CODIGOS') || '').trim(); return v ? idDesdeTexto_(v) : ''; }
@@ -541,7 +542,9 @@ function sigbeLeerCodigos_(id) {
 function sigbeCodigos_() {
   const id = sigbeIdLibroCodigos_();
   if (!id) return { mapa: {}, sinLibro: true };
-  const clave = 'sigbe_cod_' + id.slice(-10) + '_' + (prop_('SIGBE_CODIGOS_GEN') || '0');
+  let ver = ''; // la última modificación del libro: si cambió, se vuelve a leer (si Drive no responde, vale la caché de 6 horas)
+  try { ver = String(DriveApp.getFileById(id).getLastUpdated().getTime()); } catch (e) { ver = ''; }
+  const clave = 'sigbe_cod_' + id.slice(-10) + '_' + (prop_('SIGBE_CODIGOS_GEN') || '0') + '_' + ver;
   const c = sigbeCacheLeer_(clave);
   if (c) return c;
   try {
