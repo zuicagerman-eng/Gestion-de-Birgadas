@@ -270,8 +270,9 @@ aplica y tienen fecha de ingreso, como en Tomar asistencia) y las que ya tienen 
   una copia ni hay que traer nada:** el enlace se pega una sola vez y SIGBE lee el libro; guarda lo leído mientras el
   libro no cambie (mira en Drive su última modificación), así que cuando el maestro se actualiza (el corte mensual) la
   siguiente lista ya sale con los datos nuevos. También se puede poner como propiedad del script. El aviso al generar los PDF
-  dice cuántas personas salieron con código. Propiedad: `SIGBE_LIBRO_CODIGOS`; el libro tiene que estar compartido con
-  la cuenta que ejecuta la app.
+  dice cuántas personas salieron con código. Propiedad: `SIGBE_LIBRO_CODIGOS`, o `PERSONAL` como en GSTOR y
+  Capacitaciones (sirve cualquiera de las dos; al guardar desde Configuración queda una sola); el libro tiene que estar
+  compartido con la cuenta que ejecuta la app.
 
 ## ¿A qué correo le escribe SIGBE?
 

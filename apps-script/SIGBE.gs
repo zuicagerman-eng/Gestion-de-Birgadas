@@ -502,7 +502,8 @@ function pdfListaAsistencia(token, d) {
 // maestro se actualiza (p. ej. el corte mensual), la siguiente lista ya sale con los datos nuevos, sin hacer nada.
 const SIGBE_HOJAS_CODIGOS = ['PERSONAL', 'PERSONAS'];
 
-function sigbeIdLibroCodigos_() { const v = String(prop_('SIGBE_LIBRO_CODIGOS') || '').trim(); return v ? idDesdeTexto_(v) : ''; }
+/** ID del libro (o ''). Sirve con SIGBE_LIBRO_CODIGOS o con PERSONAL, el mismo nombre que usan GSTOR y Capacitaciones. */
+function sigbeIdLibroCodigos_() { const v = String(prop_('SIGBE_LIBRO_CODIGOS') || prop_('PERSONAL') || '').trim(); return v ? idDesdeTexto_(v) : ''; }
 
 /** ¿Qué columna es? 'ced' (cédula), 'cod' (código de empleado / SAP) o ''. Las de centro de costo, cargo, etc. no cuentan. */
 function sigbeTipoColumnaCodigo_(encabezado) {
@@ -3547,6 +3548,7 @@ function guardarConfiguracion(token, cfg) {
       if (valor) { try { sigbeLeerCodigos_(valor); } catch (e) { return { exito: false, mensaje: 'El libro del código de empleado no sirve: ' + e.message + '. (¿Está compartido con ' + cuentaScript_() + '?)' }; } }
       if (valor !== sigbeIdLibroCodigos_()) {
         if (valor) props.setProperty('SIGBE_LIBRO_CODIGOS', valor); else props.deleteProperty('SIGBE_LIBRO_CODIGOS');
+        props.deleteProperty('PERSONAL'); // queda una sola
         props.setProperty('SIGBE_CODIGOS_GEN', String(Date.now()));
         cambios.push('libro del código de empleado → ' + (valor || 'ninguno'));
       }
