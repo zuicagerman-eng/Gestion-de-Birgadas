@@ -30,7 +30,7 @@
  */
 
 // Versión de la app. Debe ser la misma en SIGBE.gs e Index.html; la app avisa si no coinciden.
-const SIGBE_VERSION = '4.28.0';
+const SIGBE_VERSION = '4.28.1';
 const SIGBE_MINUTOS_AVISOS = 5; // los avisos por correo se juntan y salen como resumen a los 5 minutos
 
 const SIGBE_HOJA_HOLCIM = '2026 Brigadistas HOLCIM';
@@ -505,38 +505,66 @@ const SIGBE_HOJAS_CODIGOS = ['PERSONAL', 'PERSONAS'];
 /** ID del libro (o ''). Sirve con SIGBE_LIBRO_CODIGOS o con PERSONAL, el mismo nombre que usan GSTOR y Capacitaciones. */
 function sigbeIdLibroCodigos_() { const v = String(prop_('SIGBE_LIBRO_CODIGOS') || prop_('PERSONAL') || '').trim(); return v ? idDesdeTexto_(v) : ''; }
 
-/** ¿Qué columna es? 'ced' (cédula), 'cod' (código de empleado / SAP) o ''. Las de centro de costo, cargo, etc. no cuentan. */
+/**
+ * ¿Qué columna es? 'ced' (cédula) o un número de prioridad para el código de empleado (0 = el mejor), o '' si ninguna.
+ * Sirve con el maestro de Personal (CEDULA, SAP) y con el archivo de SAP tal como sale (Número ID = cédula, Nº pers. =
+ * código; ojo: allí «Número de personal» es el NOMBRE, por eso va de último y se revisa que lo de abajo sean números).
+ */
 function sigbeTipoColumnaCodigo_(encabezado) {
   const t = sigbeNorm_(encabezado).replace(/[.:°º#]/g, ' ').replace(/\s+/g, ' ').trim();
   if (!t) return '';
-  if (/^(CEDULA|CEDULA DE CIUDADANIA|C C|CC|DOCUMENTO|N(O|UMERO)? (DE )?DOCUMENTO|IDENTIFICACION|N(O|UMERO)? (DE )?IDENTIFICACION|DOCUMENTO DE IDENTIDAD)$/.test(t)) return 'ced';
-  if (/COSTO|CARGO|AREA|PLANTA|POSTAL|CURSO|CAPACITACION|CIUDAD|JEFE/.test(t)) return '';
-  if (/^(SAP|CODIGO SAP|N(O|UMERO)? (DE )?SAP|N PERS|N(O|UMERO)? (DE )?PERSONAL( \(?SAP\)?)?|N(O|UMERO)? (DE )?EMPLEADO|CODIGO( DE| DEL)? (EMPLEADO|TRABAJADOR)|COD (DE |DEL )?(EMPLEADO|TRABAJADOR)|CODIGO|COD EMPLEADO|ID EMPLEADO|N(O|UMERO)? (DE )?NOMINA)$/.test(t)) return 'cod';
+  if (/^(CEDULA|CEDULA DE CIUDADANIA|C C|CC|DOCUMENTO|N(O|UMERO)? (DE )?DOCUMENTO|IDENTIFICACION|N(O|UMERO)? (DE )?IDENTIFICACION|DOCUMENTO DE IDENTIDAD|N(O|UMERO)? (DE )?ID)$/.test(t)) return 'ced';
+  if (/COSTO|COSTE|CARGO|AREA|PLANTA|POSTAL|CURSO|CAPACITACION|CIUDAD|JEFE|POSICION|FUNCION|UNIDAD|DIVISION|CONTRATO/.test(t)) return '';
+  const orden = [
+    /^(SAP|CODIGO SAP|N(O|UMERO)? (DE )?SAP)$/,
+    /^N(O|UMERO)? (DE )?PERS(ONAL)? ?\(?SAP\)?$|^N PERS$|^NO PERS$/,
+    /^(N(O|UMERO)? (DE )?EMPLEADO|CODIGO( DE| DEL)? (EMPLEADO|TRABAJADOR)|COD (DE |DEL )?(EMPLEADO|TRABAJADOR)|COD EMPLEADO|ID EMPLEADO|N(O|UMERO)? (DE )?NOMINA)$/,
+    /^CODIGO$/,
+    /^N(O|UMERO)? (DE )?PERSONAL$/,   // en el archivo de SAP es el nombre: solo si lo de abajo son números
+    /^(N|NO)$/,                        // «Nº»: el código en el archivo de SAP, o un consecutivo (se descarta abajo)
+  ];
+  for (let i = 0; i < orden.length; i++) if (orden[i].test(t)) return i;
   return '';
 }
 
 /** Lee el libro: { mapa: { cédula: código }, n, libro, hoja, colCed, colCod }. Lanza un error claro si no sirve. */
 function sigbeLeerCodigos_(id) {
-  const ss = SpreadsheetApp.openById(id);
-  const hoja = ss.getSheets().find(h => SIGBE_HOJAS_CODIGOS.indexOf(sigbeNorm_(h.getName())) !== -1);
-  if (!hoja) throw new Error('el libro «' + ss.getName() + '» no tiene una pestaña llamada «Personal» ni «PERSONAS»');
-  const v = hoja.getDataRange().getValues();
-  // El encabezado: la primera de las 15 primeras filas que tenga una columna de cédula y una de código
-  for (let f = 0; f < Math.min(v.length, 15); f++) {
-    let ced = -1, cod = -1;
-    v[f].forEach((x, k) => { const t = sigbeTipoColumnaCodigo_(x); if (t === 'ced' && ced < 0) ced = k; if (t === 'cod' && cod < 0) cod = k; });
-    if (ced < 0 || cod < 0) continue;
-    const mapa = {};
-    let n = 0;
-    for (let r = f + 1; r < v.length; r++) {
-      const c = String(v[r][ced] === null || v[r][ced] === undefined ? '' : v[r][ced]).replace(/\D/g, '');
-      const k = String(v[r][cod] === null || v[r][cod] === undefined ? '' : v[r][cod]).trim().replace(/\.0+$/, '');
-      if (c && k && !mapa[c]) { mapa[c] = k.slice(0, 30); n++; }
+  const ss = SpreadsheetApp.openById(id), hojas = ss.getSheets();
+  // Primero las pestañas «PERSONAS» (el maestro) y «Personal»; si ninguna sirve, cualquier otra con las dos columnas
+  const nom = h => sigbeNorm_(h.getName());
+  const orden = hojas.filter(h => nom(h) === 'PERSONAS').concat(hojas.filter(h => nom(h) === 'PERSONAL'), hojas.filter(h => SIGBE_HOJAS_CODIGOS.indexOf(nom(h)) === -1));
+  // Solo las cifras (sin puntos, espacios ni un «.0» del final); con letras no es un número
+  const digitos = x => String(x === null || x === undefined ? '' : x).trim().replace(/\.0+$/, '').replace(/\D/g, '');
+  const esNumero = (x, min, max) => !/[A-Za-zÀ-ÿ]/.test(String(x)) && new RegExp('^\\d{' + min + ',' + max + '}$').test(digitos(x));
+  let visto = '';
+  for (let q = 0; q < orden.length; q++) {
+    const hoja = orden[q], v = hoja.getDataRange().getValues();
+    for (let f = 0; f < Math.min(v.length, 15); f++) {
+      const cab = v[f], muestra = v.slice(f + 1, f + 61);
+      const pareja = k => muestra.map(r => r[k]).filter(x => String(x === null || x === undefined ? '' : x).trim() !== '');
+      // La cédula: encabezado de cédula y, en lo de abajo, sobre todo números de 5 a 12 cifras
+      const ced = cab.findIndex((x, k) => sigbeTipoColumnaCodigo_(x) === 'ced' && (vs => vs.length && vs.filter(y => esNumero(y, 5, 12)).length >= vs.length * 0.6)(pareja(k)));
+      if (ced < 0) { if (!visto && cab.some(x => String(x).trim())) visto = '«' + hoja.getName() + '»: ' + cab.map(x => String(x).trim()).filter(Boolean).slice(0, 14).join(', '); continue; }
+      // El código: por prioridad del encabezado, y que lo de abajo sean números (no nombres) que no sean un consecutivo 1, 2, 3…
+      const candidatas = cab.map((x, k) => ({ k: k, p: sigbeTipoColumnaCodigo_(x) })).filter(c => typeof c.p === 'number' && c.k !== ced).sort((a, b) => a.p - b.p);
+      const cod = (candidatas.find(c => {
+        const vs = pareja(c.k);
+        if (!vs.length || vs.filter(y => esNumero(y, 1, 12)).length < vs.length * 0.7) return false;
+        const seguidos = muestra.filter((r, i) => digitos(r[c.k]) === String(i + 1)).length;
+        return seguidos < vs.length * 0.8;
+      }) || {}).k;
+      if (cod === undefined) { visto = '«' + hoja.getName() + '»: está la cédula («' + String(cab[ced]).trim() + '») pero no una columna con el código de empleado (encabezados: ' + cab.map(x => String(x).trim()).filter(Boolean).slice(0, 14).join(', ') + ')'; continue; }
+      const mapa = {};
+      let n = 0;
+      for (let r = f + 1; r < v.length; r++) {
+        const c = digitos(v[r][ced]);
+        const k = String(v[r][cod] === null || v[r][cod] === undefined ? '' : v[r][cod]).trim().replace(/\.0+$/, '');
+        if (c && k && !mapa[c]) { mapa[c] = k.slice(0, 30); n++; }
+      }
+      return { mapa: mapa, n: n, libro: ss.getName(), hoja: hoja.getName(), colCed: String(cab[ced]).trim(), colCod: String(cab[cod]).trim() };
     }
-    return { mapa: mapa, n: n, libro: ss.getName(), hoja: hoja.getName(), colCed: String(v[f][ced]).trim(), colCod: String(v[f][cod]).trim() };
   }
-  const vistos = (v[0] || []).map(x => String(x).trim()).filter(Boolean).slice(0, 12).join(', ');
-  throw new Error('en la pestaña «' + hoja.getName() + '» no encontré la columna de la cédula y la del código de empleado (encabezados: ' + (vistos || 'ninguno') + ')');
+  throw new Error('en el libro «' + ss.getName() + '» no encontré una pestaña con la cédula y el código de empleado' + (visto ? ' (' + visto + ')' : ''));
 }
 
 /** { mapa, n, … } desde la caché o leído; sin libro → { mapa: {}, sinLibro: true }; si falla → { mapa: {}, error } (sin guardarlo). */

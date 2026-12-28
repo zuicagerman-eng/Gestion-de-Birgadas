@@ -1,4 +1,4 @@
-# SIGBE — Sistema de Gestión de Brigadas (versión 4.28.0)
+# SIGBE — Sistema de Gestión de Brigadas (versión 4.28.1)
 
 Aplicación web de Google Apps Script para gestionar las brigadas de emergencia: asistencia a capacitaciones,
 avance por persona, brigadistas, cronograma, cobertura, revisión de datos e historial de cambios. Es el
@@ -263,9 +263,11 @@ aplica y tienen fecha de ingreso, como en Tomar asistencia) y las que ya tienen 
   `SIGBE_PLANTILLA_ASISTENCIA`, o `PLANTILLA_ASISTENCIA` como en Capacitaciones); tiene que estar compartida con la cuenta que ejecuta la app.
 - **Código de empleado (4.28)**: la plantilla pide el código del trabajador (el número de SAP), no la cédula. En
   **Configuración → Archivos → Libro con el código de empleado** se pega el enlace del libro de GSTOR (o del maestro de
-  Personal): SIGBE busca la pestaña **«Personal»** (o «PERSONAS»), encuentra sola la columna de la cédula (Cédula,
-  Documento, Identificación…) y la del código (Nº pers., SAP, No. de Empleado, Código de empleado…; no las de centro de
-  costo ni cargo) en las primeras filas, y cruza por cédula (con o sin puntos). **Quien no está ahí sale con su
+  Personal): SIGBE busca primero las pestañas «PERSONAS» y «Personal» y, si no sirven, cualquier otra; encuentra sola
+  la columna de la cédula (CEDULA, Cédula, Documento, **Número ID** del archivo de SAP…) y la del código (SAP, **Nº
+  pers.** o «Nº», No. de Empleado, Código de empleado…; no las de centro de costo, cargo, posición ni función) y revisa
+  que debajo haya números: así, en el archivo de SAP tal como sale, no toma «Número de personal» (que allí es el
+  **nombre**) ni un consecutivo 1, 2, 3. Cruza por cédula (con o sin puntos). **Quien no está ahí sale con su
   cédula.** Al guardar dice qué pestaña y columnas usó y cuántas personas tienen código; si no sirve, por qué. **No es
   una copia ni hay que traer nada:** el enlace se pega una sola vez y SIGBE lee el libro; guarda lo leído mientras el
   libro no cambie (mira en Drive su última modificación), así que cuando el maestro se actualiza (el corte mensual) la
