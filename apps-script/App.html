@@ -2533,7 +2533,7 @@
         $('conf-carpeta-drive').value = conf.carpetaDrive && conf.carpetaDrive.id ? urlCarpeta(conf.carpetaDrive.id) : '';
         const lc = conf.libroCodigos || {};
         $('conf-codigos').value = lc.id ? url(lc.id) : '';
-        $('conf-codigos-nombre').innerHTML = !lc.id ? 'Sin libro: en las listas de Holcim, el código de empleado sale con la cédula.'
+        $('conf-codigos-nombre').innerHTML = !lc.id ? 'Sin libro: en las listas de Holcim, el código de empleado sale con la cédula. Pegue el enlace del maestro de Personal (pestaña PERSONAS) y guarde.'
           : lc.error ? '<span class="text-danger">' + esc(lc.error) + '</span>'
           : `<b>${esc(lc.libro)}</b> · pestaña «${esc(lc.hoja)}»: ${Number(lc.n).toLocaleString('es-CO')} personas con código (columnas «${esc(lc.colCed)}» y «${esc(lc.colCod)}»). Quien no esté ahí sale con su cédula.`;
         $('conf-carpeta-nombre').innerHTML = conf.carpetaDrive && conf.carpetaDrive.id ? nombre(conf.carpetaDrive) + ' · adentro: Brigadas / sede / módulo'
