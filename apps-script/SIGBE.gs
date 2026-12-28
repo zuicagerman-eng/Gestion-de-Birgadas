@@ -30,7 +30,7 @@
  */
 
 // Versión de la app. Debe ser la misma en SIGBE.gs e Index.html; la app avisa si no coinciden.
-const SIGBE_VERSION = '4.27.0';
+const SIGBE_VERSION = '4.28.0';
 const SIGBE_MINUTOS_AVISOS = 5; // los avisos por correo se juntan y salen como resumen a los 5 minutos
 
 const SIGBE_HOJA_HOLCIM = '2026 Brigadistas HOLCIM';
@@ -150,6 +150,7 @@ function guardarYLeer(token, funcion, args) {
  */
 function getDatos(token, forzar) {
   sigbeExigirSesion_(token);
+  if (forzar && sigbeIdLibroCodigos_()) { try { props_().setProperty('SIGBE_CODIGOS_GEN', String(Date.now())); } catch (e) { /* sigue */ } }
   if (!forzar) {
     const m = sigbeCacheLeer_(sigbeClaveModelo_());
     if (m) { m.desdeCache = true; return m; }
@@ -444,6 +445,7 @@ const SIGBE_LISTA_HOLCIM = { curso: 'E5', fechaIni: 'D6', fechaFin: 'H6', instru
 
 /**
  * d: { curso, ini, fin, instructor, tipo, modalidad, lugar, horas, sesion, p: [[documento, nombre, localidad, correo, posición, calificación, asistencia]] }
+ * documento: la cédula; en el PDF se cambia por el código de empleado si está en la pestaña «Personal» (sigbeCodigos_).
  * asistencia: 'si' | 'no' | '' (vacía: lista para firmar). Devuelve { exito, nombre, pdf (base64) }. Cualquier usuario con sesión.
  */
 function pdfListaAsistencia(token, d) {
@@ -459,6 +461,10 @@ function pdfListaAsistencia(token, d) {
       const a = String((f || [])[6] || '');
       return [0, 1, 2, 3, 4, 5].map(k => sigbeTxt_(txt((f || [])[k], 80))).concat([a === 'si' ? '✓ Asistió' : a === 'no' ? '✗ No asistió' : '']);
     });
+    // Código de empleado: el de la pestaña «Personal» por cédula; si la persona no está, su cédula
+    const cods = sigbeCodigos_();
+    let conCodigo = 0;
+    gente.forEach(g => { const k = String(g[0]).replace(/\D/g, ''); if (k && cods.mapa[k]) { g[0] = sigbeTxt_(cods.mapa[k]); conCodigo++; } });
     const blob = sigbeLlenarListaHolcim_(id, {
       curso: txt(d.curso), ini: dia(d.ini), fin: dia(d.fin) || dia(d.ini), instructor: txt(d.instructor), tipo: txt(d.tipo, 30), modalidad: txt(d.modalidad, 30),
       lugar: txt(d.lugar), horas: txt(d.horas, 10), sesion: txt(d.sesion, 40), firmar: gente.every(g => !g[6]), gente: gente,
@@ -481,10 +487,78 @@ function pdfListaAsistencia(token, d) {
         }
       } catch (e) { guardada = { error: e.message }; }
     }
-    return { exito: true, nombre: nombre, pdf: Utilities.base64Encode(blob.getBytes()), guardada: guardada };
+    return { exito: true, nombre: nombre, pdf: Utilities.base64Encode(blob.getBytes()), guardada: guardada,
+      codigos: { con: conCodigo, total: gente.length, conectado: !cods.sinLibro && !cods.error, error: cods.error || '' } };
   } catch (e) {
     return { exito: false, mensaje: 'No se pudo generar el PDF: ' + e.message };
   }
+}
+
+// ═════════════ CÓDIGO DE EMPLEADO PARA LAS LISTAS DE HOLCIM (4.28) ═════════════
+// La plantilla de Holcim pide el código de empleado (el número de SAP), no la cédula. SIGBE lo busca por cédula en la
+// pestaña «Personal» (o «PERSONAS») del libro que el gestor pega en Configuración → Archivos (el de GSTOR, o el maestro
+// de Personal, como hacen Capacitaciones y Ambiental). Quien no está ahí sale con su cédula. Se lee una vez y queda
+// 6 horas en la caché (también se vuelve a leer con «Leer de nuevo las hojas» y al guardar la configuración).
+const SIGBE_HOJAS_CODIGOS = ['PERSONAL', 'PERSONAS'];
+
+function sigbeIdLibroCodigos_() { const v = String(prop_('SIGBE_LIBRO_CODIGOS') || '').trim(); return v ? idDesdeTexto_(v) : ''; }
+
+/** ¿Qué columna es? 'ced' (cédula), 'cod' (código de empleado / SAP) o ''. Las de centro de costo, cargo, etc. no cuentan. */
+function sigbeTipoColumnaCodigo_(encabezado) {
+  const t = sigbeNorm_(encabezado).replace(/[.:°º#]/g, ' ').replace(/\s+/g, ' ').trim();
+  if (!t) return '';
+  if (/^(CEDULA|CEDULA DE CIUDADANIA|C C|CC|DOCUMENTO|N(O|UMERO)? (DE )?DOCUMENTO|IDENTIFICACION|N(O|UMERO)? (DE )?IDENTIFICACION|DOCUMENTO DE IDENTIDAD)$/.test(t)) return 'ced';
+  if (/COSTO|CARGO|AREA|PLANTA|POSTAL|CURSO|CAPACITACION|CIUDAD|JEFE/.test(t)) return '';
+  if (/^(SAP|CODIGO SAP|N(O|UMERO)? (DE )?SAP|N PERS|N(O|UMERO)? (DE )?PERSONAL( \(?SAP\)?)?|N(O|UMERO)? (DE )?EMPLEADO|CODIGO( DE| DEL)? (EMPLEADO|TRABAJADOR)|COD (DE |DEL )?(EMPLEADO|TRABAJADOR)|CODIGO|COD EMPLEADO|ID EMPLEADO|N(O|UMERO)? (DE )?NOMINA)$/.test(t)) return 'cod';
+  return '';
+}
+
+/** Lee el libro: { mapa: { cédula: código }, n, libro, hoja, colCed, colCod }. Lanza un error claro si no sirve. */
+function sigbeLeerCodigos_(id) {
+  const ss = SpreadsheetApp.openById(id);
+  const hoja = ss.getSheets().find(h => SIGBE_HOJAS_CODIGOS.indexOf(sigbeNorm_(h.getName())) !== -1);
+  if (!hoja) throw new Error('el libro «' + ss.getName() + '» no tiene una pestaña llamada «Personal» ni «PERSONAS»');
+  const v = hoja.getDataRange().getValues();
+  // El encabezado: la primera de las 15 primeras filas que tenga una columna de cédula y una de código
+  for (let f = 0; f < Math.min(v.length, 15); f++) {
+    let ced = -1, cod = -1;
+    v[f].forEach((x, k) => { const t = sigbeTipoColumnaCodigo_(x); if (t === 'ced' && ced < 0) ced = k; if (t === 'cod' && cod < 0) cod = k; });
+    if (ced < 0 || cod < 0) continue;
+    const mapa = {};
+    let n = 0;
+    for (let r = f + 1; r < v.length; r++) {
+      const c = String(v[r][ced] === null || v[r][ced] === undefined ? '' : v[r][ced]).replace(/\D/g, '');
+      const k = String(v[r][cod] === null || v[r][cod] === undefined ? '' : v[r][cod]).trim().replace(/\.0+$/, '');
+      if (c && k && !mapa[c]) { mapa[c] = k.slice(0, 30); n++; }
+    }
+    return { mapa: mapa, n: n, libro: ss.getName(), hoja: hoja.getName(), colCed: String(v[f][ced]).trim(), colCod: String(v[f][cod]).trim() };
+  }
+  const vistos = (v[0] || []).map(x => String(x).trim()).filter(Boolean).slice(0, 12).join(', ');
+  throw new Error('en la pestaña «' + hoja.getName() + '» no encontré la columna de la cédula y la del código de empleado (encabezados: ' + (vistos || 'ninguno') + ')');
+}
+
+/** { mapa, n, … } desde la caché o leído; sin libro → { mapa: {}, sinLibro: true }; si falla → { mapa: {}, error } (sin guardarlo). */
+function sigbeCodigos_() {
+  const id = sigbeIdLibroCodigos_();
+  if (!id) return { mapa: {}, sinLibro: true };
+  const clave = 'sigbe_cod_' + id.slice(-10) + '_' + (prop_('SIGBE_CODIGOS_GEN') || '0');
+  const c = sigbeCacheLeer_(clave);
+  if (c) return c;
+  try {
+    const r = sigbeLeerCodigos_(id);
+    sigbeCacheGuardar_(clave, r, 360);
+    return r;
+  } catch (e) {
+    return { mapa: {}, error: e.message }; // no se guarda: lo que no se pudo leer se vuelve a intentar
+  }
+}
+
+/** Para la descarga en Excel: los códigos de esas cédulas (solo de esas). Con sesión. */
+function codigosEmpleado(token, cedulas) {
+  sigbeExigirSesion_(token);
+  const r = sigbeCodigos_(), out = {};
+  (Array.isArray(cedulas) ? cedulas : []).slice(0, 20000).forEach(x => { const k = String(x || '').replace(/\D/g, ''); if (k && r.mapa[k]) out[k] = r.mapa[k]; });
+  return { codigos: out, conectado: !r.sinLibro && !r.error, error: r.error || '' };
 }
 
 /** ID de la plantilla (o ''). Sirve con cualquiera de los dos nombres: SIGBE_PLANTILLA_ASISTENCIA o PLANTILLA_ASISTENCIA (el de Capacitaciones). */
@@ -3426,6 +3500,8 @@ function getConfiguracion(token) {
     respaldos: respaldos,
     ejecutaComo: cuentaScript_(),
     carpetaDrive: (() => { const id = sigbeIdCarpeta_(prop_('SIGBE_CARPETA_DRIVE')); if (!id) return { id: '', nombre: '', url: '' }; try { const f = DriveApp.getFolderById(id); return { id: id, nombre: f.getName(), url: f.getUrl() }; } catch (e) { return { id: id, nombre: '', url: '', error: 'No se puede abrir con la cuenta ' + cuentaScript_() }; } })(),
+    libroCodigos: (() => { const id = sigbeIdLibroCodigos_(); if (!id) return { id: '' }; const r = sigbeCodigos_();
+      return r.error ? { id: id, error: r.error } : { id: id, libro: r.libro, hoja: r.hoja, n: r.n, colCed: r.colCed, colCod: r.colCod }; })(),
     plantillaAsistencia: (() => { const id = sigbePlantillaAsistencia_(); if (!id) return { id: '', nombre: '', url: '' }; try { const f = DriveApp.getFileById(id); return { id: id, nombre: f.getName(), url: f.getUrl() }; } catch (e) { return { id: id, nombre: '', url: '', error: 'No se puede abrir con la cuenta ' + cuentaScript_() }; } })(),
   };
 }
@@ -3461,6 +3537,15 @@ function guardarConfiguracion(token, cfg) {
       if (valor !== sigbePlantillaAsistencia_()) {
         props.setProperty('SIGBE_PLANTILLA_ASISTENCIA', valor); props.deleteProperty('PLANTILLA_ASISTENCIA'); // queda una sola
         cambios.push('plantilla de la lista de asistencia → ' + (valor || 'sin plantilla'));
+      }
+    }
+    if (cfg.libroCodigos !== undefined) { // libro con la pestaña «Personal» (código de empleado por cédula); vacío = las listas salen con la cédula
+      const t = String(cfg.libroCodigos || '').trim(), valor = t ? idDesdeTexto_(t) : '';
+      if (valor) { try { sigbeLeerCodigos_(valor); } catch (e) { return { exito: false, mensaje: 'El libro del código de empleado no sirve: ' + e.message + '. (¿Está compartido con ' + cuentaScript_() + '?)' }; } }
+      if (valor !== sigbeIdLibroCodigos_()) {
+        if (valor) props.setProperty('SIGBE_LIBRO_CODIGOS', valor); else props.deleteProperty('SIGBE_LIBRO_CODIGOS');
+        props.setProperty('SIGBE_CODIGOS_GEN', String(Date.now()));
+        cambios.push('libro del código de empleado → ' + (valor || 'ninguno'));
       }
     }
     if (cfg.carpetaDrive !== undefined) { // carpeta de Drive donde se guarda todo (Brigadas / sede / módulo); vacía = solo en la app

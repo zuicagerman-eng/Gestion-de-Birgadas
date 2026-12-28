@@ -1,7 +1,7 @@
 // SIGBE · código de las pantallas. NO lleva etiquetas <script>: el servidor (doGet en SIGBE.gs) lo manda
 // codificado dentro de Index.html para que nada en el camino lo altere, y el navegador lo decodifica y lo ejecuta.
     // ══════════ ESTADO ══════════
-    const VERSION_HTML = '4.27.0'; // debe coincidir con SIGBE_VERSION en SIGBE.gs
+    const VERSION_HTML = '4.28.0'; // debe coincidir con SIGBE_VERSION en SIGBE.gs
     const E = { vista: 'inicio', token: leer('sessionStorage', 'sigbe_token'), usuario: null, sedes: sedesGuardadas(), listo: false, setup: null };
     // Varias sedes a la vez: E.sedes vacío = todas. E.sede es la sede única (o '' si hay 0 o varias), para tomar asistencia.
     Object.defineProperty(E, 'sede', { get: () => E.sedes.length === 1 ? E.sedes[0] : '' });
@@ -1192,13 +1192,17 @@
           bajarBlob(await zip.generateAsync({ type: 'blob' }), hoy + ' Listas de asistencia (' + hechos.length + ').zip');
         }
         // ¿Quedaron guardadas en la carpeta Brigadas de Drive?
+        const cc = hechos.map(r => r.codigos).filter(Boolean), conCod = cc.reduce((n, x) => n + x.con, 0), totCod = cc.reduce((n, x) => n + x.total, 0);
+        const codigo = !cc.length ? '' : cc.some(x => x.error) ? '<br><span class="text-danger">Código de empleado: ' + esc(cc.find(x => x.error).error) + '. Salió la cédula.</span>'
+          : !cc.some(x => x.conectado) ? '<br><span class="small">Código de empleado: falta el libro (Configuración → Archivos); salió la cédula.</span>'
+          : '<br>Código de empleado: ' + conCod + ' de ' + totCod + (totCod - conCod === 1 ? ' (el otro no está en la pestaña «Personal»: salió su cédula)' : totCod - conCod ? ' (los otros ' + (totCod - conCod) + ' no están en la pestaña «Personal»: salió su cédula)' : '') + '.';
         const ok = hechos.filter(r => r.guardada && r.ruta !== undefined || (r.guardada && r.guardada.ruta)), malas = hechos.filter(r => r.guardada && r.guardada.error);
         const rutas = unicos(ok.map(r => r.guardada.ruta));
         const guardado = !hechos.length ? '' : malas.length ? '<br><span class="text-danger">No se pudo guardar en Drive: ' + esc(malas[0].guardada.error) + '</span>'
           : !ok.length ? '<br><span class="small">No quedaron guardadas en Drive: falta la carpeta (Configuración → Archivos → «Carpeta de Drive»).</span>'
           : '<br>Guardada' + (ok.length > 1 ? 's' : '') + ' en Drive: ' + (rutas.length === 1 ? `<a href="${esc(ok[0].guardada.url)}" target="_blank" rel="noopener">${esc(rutas[0])}</a>` : rutas.length + ' carpetas de Brigadas') + '.';
-        if (fallas.length) avisar('<b>' + (hechos.length ? hechos.length + ' lista(s) en PDF. ' : '') + 'No salieron ' + fallas.length + ':</b><br>' + fallas.slice(0, 5).map(esc).join('<br>') + guardado, 'warning', 15000);
-        else avisar('✓ ' + (hechos.length === 1 ? esc(hechos[0].nombre) : hechos.length + ' listas en un .zip') + '.' + guardado, malas.length ? 'warning' : 'success', 10000);
+        if (fallas.length) avisar('<b>' + (hechos.length ? hechos.length + ' lista(s) en PDF. ' : '') + 'No salieron ' + fallas.length + ':</b><br>' + fallas.slice(0, 5).map(esc).join('<br>') + guardado + codigo, 'warning', 15000);
+        else avisar('✓ ' + (hechos.length === 1 ? esc(hechos[0].nombre) : hechos.length + ' listas en un .zip') + '.' + guardado + codigo, malas.length || cc.some(x => x.error) ? 'warning' : 'success', 12000);
       } finally { ocupado(false); if (avance) avance.textContent = ''; }
     }
     /** Desde Tomar asistencia: la lista de la sesión abierta (una por planta y fecha). */
@@ -1213,20 +1217,24 @@
       const vistas = listas.vistas;
       if (!vistas.length) return;
       try { await cargarScript(LIB_XLSX); } catch (e) { return avisar(esc(e.message), 'danger', 9000); }
+      let cods = {};
+      try { const r = await api('codigosEmpleado', E.token, unicos([].concat(...vistas.map(g => g.gente.map(o => String(o.p.c).replace(/\D/g, '')))))); cods = (r && r.codigos) || {}; }
+      catch (e) { cods = {}; } // sin códigos: va la cédula
+      const codigo = c => cods[String(c).replace(/\D/g, '')] || c;
       const fecha = iso => iso ? iso.split('-').reverse().join('/') : '';
       const num = v => /^\d{1,15}$/.test(String(v || '')) ? Number(v) : v;
       const resumen = [['Fecha', 'Capacitación (módulo)', 'Sesión', 'Planta', 'Sede', 'Instructor', 'Interna/Externa', 'Modalidad', 'En la lista', 'Asistieron', 'No asistieron', '¿Completa?', 'Lista firmada subida']]
         .concat(vistas.map(g => [fecha(g.iso), g.s.clave + ' · ' + g.s.titulo, 'Sesión ' + g.s.n, g.pl, g.sede, 'Ambipar', 'Externo', g.modalidad, g.gente.length, g.si, g.no, g.estado === 'completa' ? 'Sí' : 'No', g.firmada ? 'Sí' : 'No']));
-      const personas = [['Fecha', 'Capacitación (módulo)', 'Sesión', 'Planta', 'Sede', 'Cédula', 'Nombre', 'Empresa', 'Planta (brigadista)', 'Asistencia', '¿Asistió?', 'Observación']];
+      const personas = [['Fecha', 'Capacitación (módulo)', 'Sesión', 'Planta', 'Sede', 'Código de empleado', 'Cédula', 'Nombre', 'Empresa', 'Planta (brigadista)', 'Asistencia', '¿Asistió?', 'Observación']];
       vistas.forEach(g => g.gente.forEach(o => {
         const e = estadoPersona(g, o);
-        personas.push([fecha(g.iso), g.s.clave + ' · ' + g.s.titulo, 'Sesión ' + g.s.n, g.pl, g.sede, num(o.p.c), o.p.n, NOMBRE_GRUPO[grupoDe(o.p)], o.p.p, TXT_ESTADO[e], e === 'si' ? 'Sí' : 'No',
+        personas.push([fecha(g.iso), g.s.clave + ' · ' + g.s.titulo, 'Sesión ' + g.s.n, g.pl, g.sede, num(codigo(o.p.c)), num(o.p.c), o.p.n, NOMBRE_GRUPO[grupoDe(o.p)], o.p.p, TXT_ESTADO[e], e === 'si' ? 'Sí' : 'No',
           [o.p.activo ? '' : 'Desvinculado', isoDe(o.p.fi) ? '' : 'Sin fecha de ingreso (salió porque ya tenía la asistencia marcada)'].filter(Boolean).join(' · ')]);
       }));
       const libro = XLSX.utils.book_new();
       const hoja = (filas, anchos) => { const h = XLSX.utils.aoa_to_sheet(filas); h['!cols'] = anchos.map(w => ({ wch: w })); h['!autofilter'] = { ref: XLSX.utils.encode_range({ s: { r: 0, c: 0 }, e: { r: filas.length - 1, c: filas[0].length - 1 } }) }; return h; };
       XLSX.utils.book_append_sheet(libro, hoja(resumen, [11, 44, 10, 24, 14, 12, 12, 11, 10, 10, 12, 11, 12]), 'Resumen');
-      XLSX.utils.book_append_sheet(libro, hoja(personas, [11, 44, 10, 24, 14, 13, 34, 16, 24, 12, 9, 40]), 'Personas');
+      XLSX.utils.book_append_sheet(libro, hoja(personas, [11, 44, 10, 24, 14, 13, 13, 34, 16, 24, 12, 9, 40]), 'Personas');
       const est = $('lis-estado').value, filtrado = !!($('lis-buscar').value || $('lis-mes').value || $('lis-modulo').value || est);
       const nombre = D.hoy.replace(/-/g, '.') + ' Listas de asistencia' + ({ completa: ' completas', faltan: ' con faltantes' }[est] || '') + (filtrado ? ' (filtrado)' : ' - todas') + '.xlsx';
       XLSX.writeFile(libro, nombre);
@@ -2522,7 +2530,12 @@
         $('conf-origen').value = conf.origen.modo === 'ninguno' ? 'NINGUNO' : url(conf.origen.id); $('conf-origen-nombre').innerHTML = conf.origen.modo === 'ninguno' ? 'Sin 1.0' : nombre(conf.origen);
         $('conf-destino').value = url(conf.destino.id); $('conf-destino-nombre').innerHTML = nombre(conf.destino);
         const urlCarpeta = id => id ? 'https://drive.google.com/drive/folders/' + id : '';
-        $('conf-carpeta').value = conf.carpetaDrive && conf.carpetaDrive.id ? urlCarpeta(conf.carpetaDrive.id) : '';
+        $('conf-carpeta-drive').value = conf.carpetaDrive && conf.carpetaDrive.id ? urlCarpeta(conf.carpetaDrive.id) : '';
+        const lc = conf.libroCodigos || {};
+        $('conf-codigos').value = lc.id ? url(lc.id) : '';
+        $('conf-codigos-nombre').innerHTML = !lc.id ? 'Sin libro: en las listas de Holcim, el código de empleado sale con la cédula.'
+          : lc.error ? '<span class="text-danger">' + esc(lc.error) + '</span>'
+          : `<b>${esc(lc.libro)}</b> · pestaña «${esc(lc.hoja)}»: ${Number(lc.n).toLocaleString('es-CO')} personas con código (columnas «${esc(lc.colCed)}» y «${esc(lc.colCod)}»). Quien no esté ahí sale con su cédula.`;
         $('conf-carpeta-nombre').innerHTML = conf.carpetaDrive && conf.carpetaDrive.id ? nombre(conf.carpetaDrive) + ' · adentro: Brigadas / sede / módulo'
           : 'Sin carpeta: las listas firmadas, fotos y certificados quedan solo en la carpeta de la app, y las listas Holcim generadas no se guardan. Compártela con ' + esc(conf.ejecutaComo || 'la cuenta de la app') + ' como editor.';
         $('conf-plantilla').value = conf.plantillaAsistencia && conf.plantillaAsistencia.id ? url(conf.plantillaAsistencia.id) : '';
@@ -2547,7 +2560,7 @@
       try { const r = await api('guardarConfiguracion', E.token, datos); ocupado(false); if (revisarSesion(r)) return; avisar(esc(r.mensaje), r.exito ? 'success' : 'danger', 9000); if (r.exito && luego) await luego(); }
       catch (e) { error(e); }
     }
-    function guardarArchivos() { guardarConf({ idOrigen: $('conf-origen').value, idDestino: $('conf-destino').value, idLibro: $('conf-libro').value, plantillaAsistencia: $('conf-plantilla').value, carpetaDrive: $('conf-carpeta').value }, async () => { temarios = null; hojas = null; CAMBIOS = null; catalogos = null; await cargarDatos(true); cargarConfiguracion(); }); }
+    function guardarArchivos() { guardarConf({ idOrigen: $('conf-origen').value, idDestino: $('conf-destino').value, idLibro: $('conf-libro').value, plantillaAsistencia: $('conf-plantilla').value, libroCodigos: $('conf-codigos').value, carpetaDrive: $('conf-carpeta-drive').value }, async () => { temarios = null; hojas = null; CAMBIOS = null; catalogos = null; await cargarDatos(true); cargarConfiguracion(); }); }
     async function cambiarAutomatico(activar) {
       ocupado(true);
       try { const r = await api('configurarAutomatico', E.token, activar, Number($('conf-horas').value)); ocupado(false); if (revisarSesion(r)) return; avisar(esc(r.mensaje), r.exito ? 'success' : 'danger', 9000); cargarConfiguracion(); }

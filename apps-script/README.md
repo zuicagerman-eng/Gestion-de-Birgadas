@@ -1,4 +1,4 @@
-# SIGBE — Sistema de Gestión de Brigadas (versión 4.27.0)
+# SIGBE — Sistema de Gestión de Brigadas (versión 4.28.0)
 
 Aplicación web de Google Apps Script para gestionar las brigadas de emergencia: asistencia a capacitaciones,
 avance por persona, brigadistas, cronograma, cobertura, revisión de datos e historial de cambios. Es el
@@ -249,17 +249,27 @@ aplica y tienen fecha de ingreso, como en Tomar asistencia) y las que ya tienen 
   asistieron y «Lista firmada subida» (si la sesión tiene la lista firmada en Evidencias). Para una lista en blanco para
   firmar sigue «Imprimir para firmar» en Tomar asistencia.
 - Filtros: buscar (módulo, planta, persona, cédula, fecha), mes, módulo y estado (completas o con faltantes).
-- **Excel** (lo que se ve): hojas «Resumen» (una fila por lista) y «Personas» (una por persona; la cédula como número).
+- **Excel** (lo que se ve): hojas «Resumen» (una fila por lista) y «Personas» (una por persona, con **Código de
+  empleado** y la cédula como números).
   Se arma en el navegador con SheetJS (cdn.jsdelivr.net).
 - **PDF en formato Holcim**: el servidor llena **una copia** de la plantilla oficial «Lista de asistencia» (la misma de
   Capacitaciones y GSTOR), la exporta a PDF y **borra la copia** aunque falle; no queda nada guardado. Celdas: curso E5,
   fechas D6 y H6, instructor D7 (Ambipar), duración H7, interno/externo D8 (Externo), modalidad E10 (si el cronograma dice
   virtual o presencial), lugar H10 (la planta), texto E17; la tabla va desde la fila «N°» hasta el texto legal y se
-  agregan filas con el mismo formato si hacen falta. Columnas: N.º, cédula, nombre, planta, (correo), empresa,
+  agregan filas con el mismo formato si hacen falta. Columnas: N.º, **código de empleado**, nombre, planta, (correo), empresa,
   (calificación), asistencia. Varias listas salen en un **.zip** (hasta 60 a la vez; más de 10 pide confirmación).
   También desde **Tomar asistencia → Lista Holcim (PDF)**.
 - La plantilla se configura una vez en **Configuración → Archivos → Plantilla de la lista de asistencia** (propiedad
   `SIGBE_PLANTILLA_ASISTENCIA`, o `PLANTILLA_ASISTENCIA` como en Capacitaciones); tiene que estar compartida con la cuenta que ejecuta la app.
+- **Código de empleado (4.28)**: la plantilla pide el código del trabajador (el número de SAP), no la cédula. En
+  **Configuración → Archivos → Libro con el código de empleado** se pega el enlace del libro de GSTOR (o del maestro de
+  Personal): SIGBE busca la pestaña **«Personal»** (o «PERSONAS»), encuentra sola la columna de la cédula (Cédula,
+  Documento, Identificación…) y la del código (Nº pers., SAP, No. de Empleado, Código de empleado…; no las de centro de
+  costo ni cargo) en las primeras filas, y cruza por cédula (con o sin puntos). **Quien no está ahí sale con su
+  cédula.** Al guardar dice qué pestaña y columnas usó y cuántas personas tienen código; si no sirve, por qué. Se lee
+  una vez y queda 6 horas en la caché (también se relee con «Leer de nuevo las hojas»). El aviso al generar los PDF
+  dice cuántas personas salieron con código. Propiedad: `SIGBE_LIBRO_CODIGOS`; el libro tiene que estar compartido con
+  la cuenta que ejecuta la app.
 
 ## ¿A qué correo le escribe SIGBE?
 
